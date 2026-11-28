@@ -22,6 +22,7 @@
 #include <cstring>
 #include "config.h"
 #include "ca_roots.h"
+#include "gas_state.h"
 
 const char* AP_SSID = DIAG_AP_SSID;
 const char* AP_PASSWORD = DIAG_AP_PASSWORD;
@@ -113,7 +114,6 @@ constexpr uint8_t DO1_MASK=1u<<1; // SN74HC595 Q1; DO2 Q2 remains zero.
 constexpr uint32_t CYCLE_MS=600000, WARM_MIN_MS=180000, WARM_TIMEOUT_MS=300000,
   SAMPLE_MS=60000, RECOVERY_OFF_MS=10000, COOL_MS=600000, ALARM_CLEAR_MS=60000;
 constexpr uint8_t MAX_RETRIES=2, MIN_SAMPLES=15;
-enum class GasState { Standby, Warming, Sampling, Resting, Recovering, Fault };
 GasState gasState=GasState::Warming;
 bool gasPowerOn=true, combustionActive=true, combustionKnown=false, cooling=false, alarmHold=false, alarmClearing=false;
 bool readySeen=false, rawFrameSeen=false;
