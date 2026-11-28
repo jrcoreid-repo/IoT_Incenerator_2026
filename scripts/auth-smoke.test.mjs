@@ -69,11 +69,19 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
       if (cmd === "EVAL" && parts[1].includes("ZREMRANGEBYSCORE")) {
         // Test double reproduces the atomic 10-second sampling + 7-day prune
         // described by the actual Lua script, without a real Upstash account.
-        const now = Number(parts[6]);
-        const serialized = parts[7];
-        const liveLimit = Number(parts[8]);
-        const interval = Number(parts[9]);
-        const retention = Number(parts[11]);
+        assert.equal(Number(parts[2]), 4, "Telemetry ingest uses four Redis keys");
+        const args = parts.slice(3 + Number(parts[2]));
+        const now = Number(args[0]);
+        const serialized = args[1];
+        const liveLimit = Number(args[2]);
+        const interval = Number(args[3]);
+        const retention = Number(args[5]);
+        const gas = args[6];
+        if (gas) {
+          const key = parts[6];
+          const previous = strings.get(key);
+          if (!previous || JSON.parse(previous).measuredAt < JSON.parse(gas).measuredAt) strings.set(key, gas);
+        }
         liveReadings.unshift(serialized);
         if (liveReadings.length > liveLimit) liveReadings.length = liveLimit;
         if (now - lastArchivedMs >= interval || now < lastArchivedMs) {
@@ -332,6 +340,43 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
     const operatorCsv = await operatorExport.text();
     assert.ok(operatorCsv.includes("ESP32-TEST-01"));
     assert.equal(operatorCsv, csv, "Admin and Operator must export the same source data");
+
+    // Legacy telemetry and the future auto sampling contract use the same endpoint.
+    const postGas = body => request("/api/telemetry", {
+      method:"POST", headers:{"Content-Type":"application/json",Authorization:"Bearer "+ingestKey},
+      body:JSON.stringify(body)
+    });
+    const readGas = async () => {
+      const response=await request("/api/telemetry",{headers:{cookie:adminCookie}});
+      assert.equal(response.status,200);
+      return response.json();
+    };
+    const oldPacket={deviceId:"ESP32-TEST-01",furnace:120,co:12,h2:0,voc:3};
+    assert.equal((await postGas(oldPacket)).status,201);
+    let gasResponse=await readGas();
+    assert.equal(gasResponse.latest.co,12);
+    assert.equal(gasResponse.lastGasSample.co,12);
+    const measuredAt=new Date(Date.now()-60000).toISOString();
+    const autoPacket={deviceId:"ESP32-AUTO-TEST",furnace:200,co:88,h2:2,voc:4,
+      gasSampling:{mode:"auto",state:"resting",powerOn:false,combustionActive:true,
+        cycleIntervalSec:600,samplingDurationSec:60,warmupElapsedSec:120,retryCount:0,
+        lastSample:{co:88,h2:2,voc:4,sampleCount:20,measuredAt},nextSampleAt:null}};
+    assert.equal((await postGas(autoPacket)).status,201);
+    gasResponse=await readGas();
+    assert.equal(gasResponse.latest.co,null,"Retained values must not become live readings");
+    assert.equal(gasResponse.latest.gasSampling.state,"resting");
+    assert.equal(gasResponse.lastGasSample.co,88);
+    assert.equal(gasResponse.lastGasSample.measuredAt,measuredAt);
+    // The cache must survive even when the last sample is no longer in the live window.
+    liveReadings.length=0;
+    assert.equal((await postGas({...autoPacket,gasSampling:{...autoPacket.gasSampling,state:"standby",combustionActive:false,lastSample:null}})).status,201);
+    gasResponse=await readGas();
+    assert.equal(gasResponse.latest.gasSampling.state,"standby");
+    assert.equal(gasResponse.latest.co,null);
+    assert.equal(gasResponse.lastGasSample.measuredAt,measuredAt);
+    assert.equal(gasResponse.lastGasSample.co,88);
+    assert.equal((await postGas({...autoPacket,gasSampling:{...autoPacket.gasSampling,powerOn:true}})).status,400);
+
     assert.equal((await request("/api/users", { headers: { cookie: operatorCookie } })).status, 403);
     assert.equal((await jsonRequest("/api/users", "POST", { username: "backdoor", password: "NoAccess123456!" }, operatorCookie)).status, 403);
     assert.equal((await jsonRequest("/api/users/" + operatorName, "PATCH", { action: "disable" }, operatorCookie)).status, 403);
