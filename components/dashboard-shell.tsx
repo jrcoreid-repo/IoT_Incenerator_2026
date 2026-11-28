@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Activity, AlertTriangle, BarChart3, Bell, BrainCircuit, Camera, Cloud, Cpu, Download, Flame, Gauge, History, Home, LogOut, MapPin, RefreshCcw, Settings, ShieldCheck, Thermometer, Users, Wifi, Wind } from "lucide-react";
 import UserManagement from "@/components/user-management";
 import IncineratorVisual from "@/components/incinerator-visual";
+import { GasUpdateMeta } from "@/components/gas-update-meta";
 import VisionMonitor from "@/components/vision-monitor";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { buildTrendPlot, buildGasHistoryPlot } from "@/lib/history-plot";
@@ -103,8 +104,8 @@ function formatClock(iso: string | undefined) {
 }
 const TELEMETRY_OFFLINE_AFTER_MS = 60_000; // Six nominal 10-second reporting intervals.
 type SensorTone = "furnace" | "stack" | "co" | "voc" | "ambient" | "humidity" | "h2" | "smoke";
-function MetricCard({ title, value, unit, icon: Icon, note, tone, offline = false }: {
-  title: string; value: string; unit?: string; icon: typeof Home; note?: string; tone: SensorTone; offline?: boolean
+function MetricCard({ title, value, unit, icon: Icon, note, gasMeta, tone, offline = false }: {
+  title: string; value: string; unit?: string; icon: typeof Home; note?: string; gasMeta?: React.ReactNode; tone: SensorTone; offline?: boolean
 }) {
   return (
     <article className={"metric-card sensor-card sensor-tone-" + tone}>
@@ -112,7 +113,7 @@ function MetricCard({ title, value, unit, icon: Icon, note, tone, offline = fals
       <div className="metric-body">
         <span className="metric-label">{title}</span>
         <div className="metric-value">{value}{unit && <small>{unit}</small>}</div>
-        <span className="metric-note">{offline ? (value === "—" ? "OFFLINE · Belum ada pembacaan" : "OFFLINE · Data terakhir, bukan live") : note ?? (value === "—" ? "Menunggu pembacaan sensor" : "Pembacaan sensor terakhir")}</span>
+        {gasMeta ?? <span className="metric-note">{offline ? (value === "—" ? "OFFLINE · Belum ada pembacaan" : "OFFLINE · Data terakhir, bukan live") : note ?? (value === "—" ? "Menunggu pembacaan sensor" : "Pembacaan sensor terakhir")}</span>}
       </div>
     </article>
   );
@@ -392,8 +393,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
   const sensorActive = (...keys: SensorKey[]) => fresh && keys.some(key => key === "co" || key === "h2" || key === "voc" ? gasReading(latest, key) !== null : latest?.[key] != null);
   const gasState = gasHealth(latest, fresh);
   const gasStateLabel = gasSamplingLabel(latest,fresh && !webIssue);
-  const gasSampleTime=lastGasSample ? "Pengukuran terakhir: "+formatClock(lastGasSample.measuredAt) : "Belum ada hasil pengukuran";
-  const gasNote=gasSampleTime+" · "+gasStateLabel;
+  const gasMeta=<GasUpdateMeta sample={lastGasSample} status={gasStateLabel} tone={webIssue?"offline":gasState}/>;
   const virtualSource = latest?.deviceId.startsWith("ESP32-VIRTUAL") ?? false;
   const connectionLabel = !storageReady ? "PENYIMPANAN BELUM SIAP" : offline ? "OFFLINE · DATA TERAKHIR" : webIssue ? "GANGGUAN WEB · DATA TERAKHIR" : fresh ? (virtualSource ? "SIMULASI AKTIF" : "PEMANTAUAN AKTIF") : "MENUNGGU DATA SENSOR";
   // Hanya nilai suhu tungku yang valid dan terbaru menentukan status membakar/tidak.
@@ -511,7 +511,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
               </div>
               <div className="hero-side">
                 <div className="hero-mini"><span>Suhu tungku</span><strong>{display("furnace")} °C</strong></div>
-                <div className="hero-mini"><span>Gas CO</span><strong>{display("co")} ppm</strong><small>{gasSampleTime}</small><small>{gasStateLabel}</small></div>
+                <div className="hero-mini hero-gas-mini"><span>Gas CO</span><strong>{display("co")} ppm</strong>{gasMeta}</div>
                 <div className="hero-time"><span>Data terakhir diterima</span><strong>{formatClock(latest?.receivedAt)}</strong></div>
               </div>
             </section>
@@ -530,8 +530,8 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
             <section className="metric-grid inc-legacy-metrics" aria-label="Lima indikator utama">
               <MetricCard title="Suhu pembakaran" value={display("furnace")} unit="°C" icon={Flame} note="Sensor suhu tungku" tone="furnace" offline={offline} />
               <MetricCard title="Suhu cerobong" value={display("stack")} unit="°C" icon={Thermometer} note="Sensor suhu keluaran" tone="stack" offline={offline} />
-              <MetricCard title="Gas CO" value={display("co")} unit="ppm" icon={Gauge} note={gasNote} tone="co" offline={false} />
-              <MetricCard title="Gas VOC" value={display("voc")} unit="ppm" icon={BarChart3} note={gasNote} tone="voc" offline={false} />
+              <MetricCard title="Gas CO" value={display("co")} unit="ppm" icon={Gauge} gasMeta={gasMeta} tone="co" offline={false} />
+              <MetricCard title="Gas VOC" value={display("voc")} unit="ppm" icon={BarChart3} gasMeta={gasMeta} tone="voc" offline={false} />
               <article className={"metric-card furan-card risk-border-" + risk.tone}>
                 <div className="metric-card-head"><div className="metric-icon"><Activity size={18} /></div><span className={"furan-level status-label risk-" + risk.tone}>{risk.label}</span></div>
                 <div className="metric-body"><span className="metric-label">Prediksi risiko furan</span>
@@ -550,7 +550,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
               <div className="metric-grid">
                 <MetricCard title="Suhu lingkungan" value={display("ambient")} unit="°C" icon={Cloud} tone="ambient" offline={offline} />
                 <MetricCard title="Kelembapan" value={display("humidity")} unit="%" icon={Wind} tone="humidity" offline={offline} />
-                <MetricCard title="Gas H₂" value={display("h2")} unit="ppm" icon={Activity} note={gasNote} tone="h2" offline={false} />
+                <MetricCard title="Gas H₂" value={display("h2")} unit="ppm" icon={Activity} gasMeta={gasMeta} tone="h2" offline={false} />
                 <MetricCard title="Indikator asap" value={display("smoke", 3)} unit="dB/m" icon={Wind} tone="smoke" offline={offline} />
               </div>
             </section>

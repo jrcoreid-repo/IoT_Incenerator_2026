@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Activity, AlertTriangle, CloudSun, Flame, Gauge, RadioTower, ShieldAlert, ShieldCheck, Thermometer, Wind } from "lucide-react";
+import { GasUpdateMeta } from "@/components/gas-update-meta";
 import type { GasSample, Telemetry } from "@/lib/telemetry";
 import { gasHealth as getGasHealth, gasReading, gasSamplingLabel, type GasHealth } from "@/lib/logic-tree";
 
@@ -15,7 +16,7 @@ const ARTWORK = { width: 1920, height: 1080 } as const;
 // Ambient and furnace panel positions are provisional until confirmed.
 const MOBILE_ARTWORK = { width: 1080, height: 1920 } as const;
 const MOBILE_PANELS = {
-  emission: { x: 48.15, y: 37.81, width: 990.79, height: 472 },
+  emission: { x: 48.15, y: 37.81, width: 990.79, height: 500 },
   ambient: { x: 45, y: 1550, width: 440, height: 350 },
   furnace: { x: 590, y: 1550, width: 440, height: 350 }
 } as const;
@@ -93,8 +94,8 @@ function Panel({ kind, children }: { kind: PanelName; children: React.ReactNode 
 function MobileStatus({ health, name }: { health: Health; name: string }) {
   return <span className={"inc-mobile-status inc-mobile-" + health}>{name} · {name === "GAS" && health === "ready" ? "PEMBACAAN TERSEDIA" : STATUS[health]}</span>;
 }
-function IncineratorMobile({ latest, fresh, riskIndex, riskPaused, lastGasSample }: {
-  latest: Telemetry | null; fresh: boolean; riskIndex: number | null; riskPaused: boolean; lastGasSample:GasSample|null;
+function IncineratorMobile({ latest, fresh, riskIndex, riskPaused, lastGasSample, connectionIssue }: {
+  latest: Telemetry | null; fresh: boolean; riskIndex: number | null; riskPaused: boolean; lastGasSample:GasSample|null; connectionIssue:boolean;
 }) {
   const cwt = sensorHealth("cwt", latest, fresh);
   const ch4 = sensorHealth("ch4", latest, fresh);
@@ -111,14 +112,14 @@ function IncineratorMobile({ latest, fresh, riskIndex, riskPaused, lastGasSample
   return <div className="inc-mobile-stage" aria-label="Skema incinerator mobile 1080 kali 1920">
     <img className="inc-mobile-artwork" src="/incinerator-mobile.png" alt="Gambar incinerator portrait dengan posisi sensor cerobong dan tungku" width={1080} height={1920}/>
     <svg className="inc-mobile-leaders" viewBox="0 0 1080 1920" preserveAspectRatio="none" aria-hidden="true">
-      <path d={"M " + MOBILE_DOTS.emission.x + " " + MOBILE_DOTS.emission.y + " L 550.36 532 L 544 509.81"}/>
+      <path d={"M " + MOBILE_DOTS.emission.x + " " + MOBILE_DOTS.emission.y + " L 550.36 548 L 544 537.81"}/>
       <path d={"M " + MOBILE_DOTS.furnace.x + " " + MOBILE_DOTS.furnace.y + " L 568 1340 L 568 1615 L 590 1615"}/>
       <circle cx={MOBILE_DOTS.emission.x} cy={MOBILE_DOTS.emission.y} r="10"/>
       <circle cx={MOBILE_DOTS.furnace.x} cy={MOBILE_DOTS.furnace.y} r="10"/>
     </svg>
     <div className="inc-mobile-panel inc-mobile-emission" style={mobilePanelStyle("emission")}>
       <div className="inc-mobile-card">
-        <div className="inc-mobile-header"><span>CEROBONG &amp; GAS</span><span className={"inc-mobile-status inc-mobile-"+zeh}>{latest?.gasSampling?"AUTO SAMPLE":gasSamplingLabel(latest,fresh)}</span></div>
+        <div className="inc-mobile-header"><span>CEROBONG &amp; GAS</span><MobileStatus health={ch4} name="SUHU"/></div>
         <div className="inc-mobile-emission-values">
           <div className="inc-mobile-stack"><small>SUHU CEROBONG</small><strong>{read("stack", 1)}<i>°C</i></strong></div>
           <div className="inc-mobile-three-gases">
@@ -127,10 +128,7 @@ function IncineratorMobile({ latest, fresh, riskIndex, riskPaused, lastGasSample
             <div><small>VOC</small><strong>{read("voc")}<i>ppm</i></strong></div>
           </div>
         </div>
-        <div className="inc-mobile-meta">
-          <MobileStatus health={ch4} name="SUHU"/>
-          <small style={{fontSize:"inherit"}}>{lastGasSample?new Date(lastGasSample.measuredAt).toLocaleString("id-ID"):"Belum ada hasil"} · {gasSamplingLabel(latest,fresh)}</small>
-        </div>
+        <GasUpdateMeta sample={lastGasSample} status={gasSamplingLabel(latest,fresh && !connectionIssue)} tone={connectionIssue?"offline":zeh}/>
         <div className="inc-mobile-furan">
           <div className="inc-mobile-furan-row"><span>{riskPaused && fresh ? "TIDAK MEMBAKAR · ANALISIS DIJEDA" : "PREDIKSI RISIKO FURAN"}</span><strong>{fresh ? readable(riskIndex, 0) : "—"}<i>{riskIndex === null || !fresh ? "" : "/100"}</i></strong></div>
           <div className="inc-mobile-furan-track"><span style={{width: fresh && riskIndex !== null ? Math.max(0, Math.min(100, riskIndex)) + "%" : "0%"}}/></div>
@@ -229,8 +227,7 @@ export default function IncineratorVisual({ latest, fresh, riskIndex, riskPaused
             <Reading label="H₂" value={measured("h2")} unit="ppm" icon={Activity} digits={0}/>
             <Reading label="VOC" value={measured("voc")} unit="ppm" icon={Wind} digits={0}/>
           </div>
-          <div className={"inc-health inc-health-"+gasHealth}>{gasSamplingLabel(latest,fresh && !connectionIssue)}</div>
-          <small>{lastGasSample?"Pengukuran terakhir: "+new Date(lastGasSample.measuredAt).toLocaleString("id-ID"):"Belum ada hasil pengukuran"}</small>
+          <GasUpdateMeta sample={lastGasSample} status={gasSamplingLabel(latest,fresh && !connectionIssue)} tone={connectionIssue?"offline":gasHealth}/>
         </div>
         <div className="inc-furan-prediction" aria-label="Prediksi risiko furan dari analisis suhu dan gas">
           <div className="inc-furan-topline"><span>{fresh && riskPaused ? "TIDAK MEMBAKAR · ANALISIS DIJEDA" : "PREDIKSI RISIKO FURAN"}</span></div>
@@ -238,7 +235,7 @@ export default function IncineratorVisual({ latest, fresh, riskIndex, riskPaused
           <div className="inc-furan-bar" role="meter" aria-label="Indeks risiko furan" aria-valuemin={0} aria-valuemax={100} aria-valuenow={fresh && riskIndex !== null ? Math.max(0, Math.min(100, riskIndex)) : undefined}>
             <span style={{width: fresh && riskIndex !== null ? Math.max(0, Math.min(100, riskIndex)) + "%" : "0%"}}/>
           </div>
-          <div className="inc-furan-subtitle">{!fresh ? "Menunggu data sensor terbaru" : riskPaused ? "Suhu di bawah ambang transisi · bukan berarti emisi furan nol" : riskIndex === null ? "Belum tersedia · parameter belum lengkap" : "Indikator proses, bukan pengukuran furan langsung"}</div>
+          <div className="inc-furan-subtitle">{!fresh ? "Menunggu data sensor terbaru" : riskPaused ? "Suhu tungku masih rendah. Ini bukan berarti emisi furan nol." : riskIndex === null ? "Belum tersedia · parameter belum lengkap" : "Indikator proses, bukan pengukuran furan langsung"}</div>
         </div>
         <div className="inc-gas-device-temperature" aria-label="Suhu pada sensor gas">
           <div className="inc-gas-device-temperature-label"><Thermometer size={15} aria-hidden="true"/><span>SUHU SENSOR GAS</span></div>
@@ -246,7 +243,7 @@ export default function IncineratorVisual({ latest, fresh, riskIndex, riskPaused
         </div>
       </Panel>
     </div>
-    {mobileArtworkReady && <IncineratorMobile lastGasSample={lastGasSample} latest={latest} fresh={fresh} riskIndex={riskIndex} riskPaused={riskPaused}/>}
+    {mobileArtworkReady && <IncineratorMobile lastGasSample={lastGasSample} latest={latest} fresh={fresh} riskIndex={riskIndex} riskPaused={riskPaused} connectionIssue={connectionIssue}/>}
     <p className="inc-visual-note">Angka gas terakhir bukan jaminan kondisi gas saat ini. Indeks furan bukan hasil pengukuran langsung.</p>
   </section>;
 }
