@@ -14,3 +14,6 @@
 #define ADI_AUTO_SAMPLE 0
 // 1 = dry test DO1 every 10s, telemetry disabled. Never connect a sensor during test.
 #define ADI_RELAY_BENCH_TEST 0
+
+// Auto mode only: 1 = repeat every 10 minutes all day, 0 = combustion-gated.
+#define ADI_AUTO_SAMPLE_ALWAYS 0

@@ -103,6 +103,10 @@ esp_reset_reason_t bootReason;
 #ifndef ADI_AUTO_SAMPLE
 #define ADI_AUTO_SAMPLE 0
 #endif
+// Optional all-day sampling: ignore only combustion standby, not fault/alarm guards.
+#ifndef ADI_AUTO_SAMPLE_ALWAYS
+#define ADI_AUTO_SAMPLE_ALWAYS 0
+#endif
 #ifndef ADI_RELAY_BENCH_TEST
 #define ADI_RELAY_BENCH_TEST 0
 #endif
@@ -210,7 +214,7 @@ void updateGasController(uint32_t now) {
   }
   // On known cooldown, finish monitoring until both probes stay below 70C
   // for 10 minutes and any numerical alert has cleared.
-  if(!combustionActive && !alarmHold){
+  if(!ADI_AUTO_SAMPLE_ALWAYS && !combustionActive && !alarmHold){
     if(gasState!=GasState::Standby){setGasPower(false,now);enterGasState(GasState::Standby,now);}
     return;
   }
@@ -451,6 +455,7 @@ void handleStatus() {
   s+=",\"flags\":"+(gasDataValid?String(gasFlags):"null");
   s+=",\"ok\":"+String(zeh.ok)+",\"errors\":"+String(zeh.err)+"}";
   s+=",\"relay_bench_test\":"+asJSONBool(ADI_RELAY_BENCH_TEST);
+  s+=",\"sampling_policy\":\""+String(ADI_RELAY_BENCH_TEST?"relay_test":!ADI_AUTO_SAMPLE?"continuous":ADI_AUTO_SAMPLE_ALWAYS?"all_day":"combustion_only")+"\"";
   s+=",\"power_command_on\":"+asJSONBool(gasPowerOn);
   s+=",\"alarm_hold\":"+asJSONBool(alarmHold);
   s+=",\"ready_elapsed_ms\":"+String(readyElapsed)+",\"recovery_total\":"+String(recoveryTotal)+",\"failed_cycles\":"+String(failedCycles)+",\"zero_frames\":"+String(rawZeroFrames);

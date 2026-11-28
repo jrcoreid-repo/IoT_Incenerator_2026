@@ -34,3 +34,6 @@ jobs:
           sed -i 's/#define ADI_AUTO_SAMPLE 0/#define ADI_AUTO_SAMPLE 1/' firmware/eg118_field_v1_1_0/config.h
           arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/eg118_field_v1_1_0
           arduino-cli compile --fqbn esp32:esp32:esp32 firmware/eg118_field_v1_1_0
+          sed -i 's/#define ADI_AUTO_SAMPLE_ALWAYS 0/#define ADI_AUTO_SAMPLE_ALWAYS 1/' firmware/eg118_field_v1_1_0/config.h
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/eg118_field_v1_1_0
+          arduino-cli compile --fqbn esp32:esp32:esp32 firmware/eg118_field_v1_1_0
