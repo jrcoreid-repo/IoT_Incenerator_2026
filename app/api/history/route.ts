@@ -20,9 +20,9 @@ export async function GET(request: Request) {
     // reading and avoiding time buckets that collapse brief sessions to 1 dot.
     const sampler = new ArchiveChartSampler();
     for await (const reading of iterateArchived(fromMs, toMs)) sampler.add(reading);
-    const { history, total, chartBucketSeconds, sampled } = sampler.finish();
+    const { history, gasSamples, total, chartBucketSeconds, sampled } = sampler.finish();
     return NextResponse.json({
-      history, total, from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(),
+      history, gasSamples:gasSamples.filter(p=>Date.parse(p.measuredAt)>=fromMs && Date.parse(p.measuredAt)<=toMs), total, from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(),
       sampledEverySeconds: LOG_INTERVAL_MS / 1000, chartBucketSeconds, sampled,
       retentionDays: 7
     }, { headers: HEADERS });

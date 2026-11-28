@@ -1,5 +1,5 @@
-import type { Telemetry, TelemetryResponse } from "./telemetry";
-import { isTelemetry } from "./telemetry";
+import type { GasSample, Telemetry, TelemetryResponse } from "./telemetry";
+import { completedGasSample, parseGasSample, isTelemetry } from "./telemetry";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -16,6 +16,8 @@ const LIVE_HISTORY = "adi:telemetry:history";
 const ARCHIVE = "adi:telemetry:archive:v1";
 const LAST_ARCHIVED = "adi:telemetry:last-archived-ms:v1";
 const LIVE_LIMIT = 120;
+const GAS_LAST = "adi:telemetry:last-gas:v1:";
+const lastGasLocal = new Map<string,GasSample>();
 const PAGE_SIZE = 1000;
 
 // Lua performs all writes atomically: each incoming reading updates live;
@@ -24,6 +26,12 @@ const PAGE_SIZE = 1000;
 const INGEST_SCRIPT = `
 redis.call('LPUSH', KEYS[1], ARGV[2])
 redis.call('LTRIM', KEYS[1], 0, tonumber(ARGV[3]) - 1)
+if ARGV[7] ~= '' then
+  local old = redis.call('GET', KEYS[4])
+  if not old or cjson.decode(old).measuredAt < cjson.decode(ARGV[7]).measuredAt then
+    redis.call('SET', KEYS[4], ARGV[7], 'EX', tonumber(ARGV[5]))
+  end
+end
 local now = tonumber(ARGV[1])
 local last = tonumber(redis.call('GET', KEYS[3]) or '0')
 if now - last >= tonumber(ARGV[4]) or now < last then
@@ -96,15 +104,18 @@ export function isStorageReady() {
 export async function appendTelemetry(data: Telemetry) {
   const now = Date.parse(data.receivedAt);
   if (!Number.isFinite(now)) throw new Error("Timestamp telemetry tidak valid.");
+  const gasSample=completedGasSample(data);
   if (hasRedisStorage()) {
     await redisCommand([
-      "EVAL", INGEST_SCRIPT, 3, LIVE_HISTORY, ARCHIVE, LAST_ARCHIVED,
-      now, JSON.stringify(data), LIVE_LIMIT, LOG_INTERVAL_MS, RETENTION_SECONDS, RETENTION_MS
+      "EVAL", INGEST_SCRIPT, 4, LIVE_HISTORY, ARCHIVE, LAST_ARCHIVED, GAS_LAST+data.deviceId,
+      now, JSON.stringify(data), LIVE_LIMIT, LOG_INTERVAL_MS, RETENTION_SECONDS, RETENTION_MS, gasSample?JSON.stringify(gasSample):""
     ]);
     return;
   }
   if (process.env.NODE_ENV === "production") throw new Error("Penyimpanan produksi belum dikonfigurasi.");
   await runLocalExclusive(async () => {
+    const old=lastGasLocal.get(data.deviceId);
+    if(gasSample && (!old || gasSample.measuredAt>old.measuredAt)) lastGasLocal.set(data.deviceId,gasSample);
     liveLocal = [...liveLocal.slice(-(LIVE_LIMIT - 1)), data];
     const archive = await loadLocalArchive();
     if (now - lastArchivedLocal < LOG_INTERVAL_MS && now >= lastArchivedLocal) return;
@@ -121,12 +132,19 @@ export async function readTelemetry(): Promise<TelemetryResponse> {
     const items = await redisCommand(["LRANGE", LIVE_HISTORY, 0, LIVE_LIMIT - 1]);
     const history = (Array.isArray(items) ? items : []).map(decode)
       .filter((item): item is Telemetry => item !== null).reverse();
-    return { latest: history[history.length - 1] ?? null, history, storageReady: true };
+    const latest=history.at(-1) ?? null;
+    const cached=latest ? await redisCommand(["GET",GAS_LAST+latest.deviceId]) : null;
+    let lastGasSample: GasSample|null=null;
+    try { if(typeof cached==="string") lastGasSample=parseGasSample(JSON.parse(cached)); } catch {}
+    const fallback=history.slice().reverse().filter(p=>p.deviceId===latest?.deviceId).map(completedGasSample).find(Boolean) ?? null;
+    if(fallback && (!lastGasSample || fallback.measuredAt>lastGasSample.measuredAt)) lastGasSample=fallback;
+    return {latest,history,storageReady:true,lastGasSample};
   }
   if (process.env.NODE_ENV === "production") {
     return { latest: null, history: [], storageReady: false };
   }
-  return { latest: liveLocal[liveLocal.length - 1] ?? null, history: [...liveLocal], storageReady: true };
+  const latest=liveLocal.at(-1) ?? null;
+  return { latest, history: [...liveLocal], storageReady: true, lastGasSample: latest?lastGasLocal.get(latest.deviceId)??null:null };
 }
 
 // A paged iterator avoids materializing a week of 60,480 rows in server memory.

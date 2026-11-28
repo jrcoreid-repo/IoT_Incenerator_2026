@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Activity, AlertTriangle, CloudSun, Flame, Gauge, RadioTower, ShieldAlert, ShieldCheck, Thermometer, Wind } from "lucide-react";
-import type { Telemetry } from "@/lib/telemetry";
-import { gasHealth as getGasHealth, gasReading, type GasHealth } from "@/lib/logic-tree";
+import type { GasSample, Telemetry } from "@/lib/telemetry";
+import { gasHealth as getGasHealth, gasReading, gasSamplingLabel, type GasHealth } from "@/lib/logic-tree";
 
 type Health = GasHealth | "fault";
 type ValueKey = "furnace" | "stack" | "ambient" | "humidity" | "co" | "h2" | "voc";
@@ -93,8 +93,8 @@ function Panel({ kind, children }: { kind: PanelName; children: React.ReactNode 
 function MobileStatus({ health, name }: { health: Health; name: string }) {
   return <span className={"inc-mobile-status inc-mobile-" + health}>{name} · {name === "GAS" && health === "ready" ? "PEMBACAAN TERSEDIA" : STATUS[health]}</span>;
 }
-function IncineratorMobile({ latest, fresh, riskIndex, riskPaused }: {
-  latest: Telemetry | null; fresh: boolean; riskIndex: number | null; riskPaused: boolean;
+function IncineratorMobile({ latest, fresh, riskIndex, riskPaused, lastGasSample }: {
+  latest: Telemetry | null; fresh: boolean; riskIndex: number | null; riskPaused: boolean; lastGasSample:GasSample|null;
 }) {
   const cwt = sensorHealth("cwt", latest, fresh);
   const ch4 = sensorHealth("ch4", latest, fresh);
@@ -105,7 +105,7 @@ function IncineratorMobile({ latest, fresh, riskIndex, riskPaused }: {
       || (key === "stack" && ch4 === "fault")
       || (key === "furnace" && ch5 === "fault")
       ;
-    if (key === "co" || key === "h2" || key === "voc") return readable(fresh ? gasReading(latest, key) : null, digits);
+    if (key === "co" || key === "h2" || key === "voc") return readable(latest?.gasSampling || !fresh ? lastGasSample?.[key] : gasReading(latest,key) ?? lastGasSample?.[key], digits);
     return readable(fresh && !invalid ? latest?.[key] : null, digits);
   };
   return <div className="inc-mobile-stage" aria-label="Skema incinerator mobile 1080 kali 1920">
@@ -118,7 +118,7 @@ function IncineratorMobile({ latest, fresh, riskIndex, riskPaused }: {
     </svg>
     <div className="inc-mobile-panel inc-mobile-emission" style={mobilePanelStyle("emission")}>
       <div className="inc-mobile-card">
-        <div className="inc-mobile-header"><span>CEROBONG &amp; GAS</span><MobileStatus health={zeh} name="GAS"/></div>
+        <div className="inc-mobile-header"><span>CEROBONG &amp; GAS</span><span className={"inc-mobile-status inc-mobile-"+zeh}>{latest?.gasSampling?"AUTO SAMPLE":gasSamplingLabel(latest,fresh)}</span></div>
         <div className="inc-mobile-emission-values">
           <div className="inc-mobile-stack"><small>SUHU CEROBONG</small><strong>{read("stack", 1)}<i>°C</i></strong></div>
           <div className="inc-mobile-three-gases">
@@ -129,6 +129,7 @@ function IncineratorMobile({ latest, fresh, riskIndex, riskPaused }: {
         </div>
         <div className="inc-mobile-meta">
           <MobileStatus health={ch4} name="SUHU"/>
+          <small style={{fontSize:"inherit"}}>{lastGasSample?new Date(lastGasSample.measuredAt).toLocaleString("id-ID"):"Belum ada hasil"} · {gasSamplingLabel(latest,fresh)}</small>
         </div>
         <div className="inc-mobile-furan">
           <div className="inc-mobile-furan-row"><span>{riskPaused && fresh ? "TIDAK MEMBAKAR · ANALISIS DIJEDA" : "PREDIKSI RISIKO FURAN"}</span><strong>{fresh ? readable(riskIndex, 0) : "—"}<i>{riskIndex === null || !fresh ? "" : "/100"}</i></strong></div>
@@ -156,12 +157,12 @@ function IncineratorMobile({ latest, fresh, riskIndex, riskPaused }: {
   </div>;
 }
 
-export default function IncineratorVisual({ latest, fresh, riskIndex, riskPaused = false, connectionIssue = false }: {
-  latest: Telemetry | null; fresh: boolean; riskIndex: number | null; riskPaused?: boolean; connectionIssue?: boolean;
+export default function IncineratorVisual({ latest, fresh, riskIndex, riskPaused = false, connectionIssue = false, lastGasSample }: {
+  latest: Telemetry | null; fresh: boolean; riskIndex: number | null; riskPaused?: boolean; connectionIssue?: boolean; lastGasSample:GasSample|null;
 }) {
   const gasHealth = sensorHealth("zeh", latest, fresh);
-  const measured = (key: ValueKey) => !fresh ? null : key === "co" || key === "h2" || key === "voc"
-    ? gasReading(latest, key) : latest?.[key];
+  const measured = (key: ValueKey) => key === "co" || key === "h2" || key === "voc"
+    ? (latest?.gasSampling || !fresh ? lastGasSample?.[key] : gasReading(latest,key) ?? lastGasSample?.[key]) : !fresh ? null : latest?.[key];
   // Default to an existing asset so an absent PNG cannot leave a broken-image icon.
   // Switch to the original, lossless PNG only after the browser confirms it loads.
   const [artworkSrc, setArtworkSrc] = useState("/incinerator-lineart-v3.svg");
@@ -228,7 +229,8 @@ export default function IncineratorVisual({ latest, fresh, riskIndex, riskPaused
             <Reading label="H₂" value={measured("h2")} unit="ppm" icon={Activity} digits={0}/>
             <Reading label="VOC" value={measured("voc")} unit="ppm" icon={Wind} digits={0}/>
           </div>
-          <Status health={gasHealth} gas/>
+          <div className={"inc-health inc-health-"+gasHealth}>{gasSamplingLabel(latest,fresh && !connectionIssue)}</div>
+          <small>{lastGasSample?"Pengukuran terakhir: "+new Date(lastGasSample.measuredAt).toLocaleString("id-ID"):"Belum ada hasil pengukuran"}</small>
         </div>
         <div className="inc-furan-prediction" aria-label="Prediksi risiko furan dari analisis suhu dan gas">
           <div className="inc-furan-topline"><span>{fresh && riskPaused ? "TIDAK MEMBAKAR · ANALISIS DIJEDA" : "PREDIKSI RISIKO FURAN"}</span></div>
@@ -244,7 +246,7 @@ export default function IncineratorVisual({ latest, fresh, riskIndex, riskPaused
         </div>
       </Panel>
     </div>
-    {mobileArtworkReady && <IncineratorMobile latest={latest} fresh={fresh} riskIndex={riskIndex} riskPaused={riskPaused}/>}
-    <p className="inc-visual-note">Status gas menunjukkan ketersediaan data mentah atau ambang numerik, bukan verifikasi kesehatan sensor. Indeks furan adalah indikator proses, bukan pengukuran langsung.</p>
+    {mobileArtworkReady && <IncineratorMobile lastGasSample={lastGasSample} latest={latest} fresh={fresh} riskIndex={riskIndex} riskPaused={riskPaused}/>}
+    <p className="inc-visual-note">Angka gas terakhir bukan jaminan kondisi gas saat ini. Indeks furan bukan hasil pengukuran langsung.</p>
   </section>;
 }

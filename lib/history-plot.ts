@@ -1,4 +1,4 @@
-import type { Telemetry } from "./telemetry";
+import type { GasHistoryPoint, Telemetry } from "./telemetry";
 const keys = ["co","h2","voc","furnace","stack","ambient","humidity","furanIndex"] as const;
 type PlotKey = typeof keys[number];
 type PlotPoint = Pick<Telemetry,"receivedAt" | "deviceId"> & Partial<Record<PlotKey,number | null>>;
@@ -83,4 +83,22 @@ export function buildTrendPlot(points: PlotPoint[]) {
     }
   }
   return rows.map(({segment: _segment,...row})=>row);
+}
+
+/** Separate sparse completed samples from frequent environmental telemetry. */
+export function buildGasHistoryPlot(history: Telemetry[], samples: GasHistoryPoint[]) {
+  const legacy=buildTrendPlot(history.filter(p=>!p.gasSampling)).map(p=>({...p,auto:false,deviceId:""}));
+  const auto=samples.map(p=>({timeMs:Date.parse(p.measuredAt),coTrend:p.co,h2Trend:p.h2,vocTrend:p.voc,
+    furnaceTrend:null,stackTrend:null,ambientTrend:null,humidityTrend:null,furanTrend:null,
+    estimatedKeys:[] as BridgeKey[],auto:true,deviceId:p.deviceId}));
+  const sorted=[...legacy,...auto].sort((a,b)=>a.timeMs-b.timeMs);
+  return sorted.flatMap((p,i)=>{
+    const a=sorted[i-1];
+    if(!a || p.timeMs<=a.timeMs || (!a.auto&&!p.auto)) return [p];
+    const same=a.auto&&p.auto&&a.deviceId===p.deviceId&&p.timeMs-a.timeMs<=900000;
+    return [{...p,timeMs:(a.timeMs+p.timeMs)/2,
+      coTrend:same?(a.coTrend!+p.coTrend!)/2:null,h2Trend:same?(a.h2Trend!+p.h2Trend!)/2:null,
+      vocTrend:same?(a.vocTrend!+p.vocTrend!)/2:null,
+      estimatedKeys:same?["coTrend","h2Trend","vocTrend"] as BridgeKey[]:[]},p];
+  });
 }

@@ -10,8 +10,40 @@ export type SensorDiagnostics = {
   zeh100: { online: boolean; dataValid: boolean; warmupLike: boolean; flags: number | null; errors: number };
 };
 
+export const gasSamplingStates = ["standby","warming_up","sampling","resting","recovering","fault"] as const;
+export type GasSample = { co: number; h2: number; voc: number; sampleCount: number; measuredAt: string };
+export type GasSampling = {
+  mode: "auto"; state: typeof gasSamplingStates[number]; powerOn: boolean;
+  combustionActive: boolean | null; cycleIntervalSec: number; samplingDurationSec: number;
+  warmupElapsedSec: number; retryCount: number; lastSample: GasSample | null; nextSampleAt: string | null;
+};
+export type GasHistoryPoint = GasSample & { deviceId: string };
+const object = (v: unknown): v is Record<string,unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const uint = (v: unknown, max: number) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= max;
+const stamp = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d\d-\d\dT/.test(v) && /(?:Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v));
+export function parseGasSample(value: unknown): GasSample | null {
+  if (!object(value) || !stamp(value.measuredAt) || !uint(value.sampleCount,600) || value.sampleCount === 0 ||
+    !["co","h2","voc"].every(k => typeof value[k] === "number" && Number.isFinite(value[k]) && (value[k] as number)>=0 && (value[k] as number)<=100000)) return null;
+  return {co:value.co as number,h2:value.h2 as number,voc:value.voc as number,sampleCount:value.sampleCount as number,measuredAt:new Date(value.measuredAt).toISOString()};
+}
+function parseGasSampling(v: unknown, receivedMs: number): GasSampling | null {
+  if (!object(v) || v.mode !== "auto" || !gasSamplingStates.includes(v.state as GasSampling["state"]) ||
+    typeof v.powerOn !== "boolean" || !(v.combustionActive === null || typeof v.combustionActive === "boolean") ||
+    v.cycleIntervalSec !== 600 || v.samplingDurationSec !== 60 || !uint(v.warmupElapsedSec,600) || !uint(v.retryCount,2) ||
+    !(v.nextSampleAt === null || (stamp(v.nextSampleAt) && Date.parse(v.nextSampleAt)<=receivedMs+900000))) return null;
+  if ((v.state === "standby" || v.state === "resting") && v.powerOn) return null;
+  if ((v.state === "warming_up" || v.state === "sampling") && !v.powerOn) return null;
+  if (v.state === "standby" && v.combustionActive !== false) return null;
+  const lastSample = v.lastSample === null ? null : parseGasSample(v.lastSample);
+  if (v.lastSample !== null && (!lastSample || Date.parse(lastSample.measuredAt)>receivedMs+5000)) return null;
+  return {mode:"auto",state:v.state as GasSampling["state"],powerOn:v.powerOn,combustionActive:v.combustionActive as boolean|null,
+    cycleIntervalSec:600,samplingDurationSec:60,warmupElapsedSec:v.warmupElapsedSec as number,retryCount:v.retryCount as number,
+    lastSample,nextSampleAt:v.nextSampleAt===null?null:new Date(v.nextSampleAt as string).toISOString()};
+}
+
 export type Telemetry = SensorValues & {
   gasModuleC?: number | null;
+  gasSampling?: GasSampling;
   sensors?: SensorDiagnostics;
   deviceId: string;
   receivedAt: string; // Waktu penerimaan server, ISO UTC
@@ -21,6 +53,7 @@ export type TelemetryResponse = {
   latest: Telemetry | null;
   history: Telemetry[];
   storageReady: boolean;
+  lastGasSample?: GasSample | null;
 };
 
 const ranges: Record<SensorKey, [number, number]> = {
@@ -83,10 +116,16 @@ export function parseTelemetry(body: unknown): Telemetry | null {
         !Number.isFinite(raw.gasModuleC) || raw.gasModuleC < -50 || raw.gasModuleC > 150)) return null;
     gasModuleC = raw.gasModuleC as number | null;
   }
-  if (present === 0 && !sensors) return null;
+  const receivedAt = new Date().toISOString();
+  const gasSampling = raw.gasSampling === undefined ? undefined : parseGasSampling(raw.gasSampling,Date.parse(receivedAt));
+  if (raw.gasSampling !== undefined && !gasSampling) return null;
+  if (gasSampling && (gasSampling.state !== "sampling" || !sensors?.zeh100.online || !sensors.zeh100.dataValid || sensors.zeh100.warmupLike)) {
+    values.co=values.h2=values.voc=null; gasModuleC=null;
+  }
+  if (present === 0 && !sensors && !gasSampling) return null;
   const deviceId = typeof raw.deviceId === "string" ? raw.deviceId.trim() : "JR-AIoT";
   if (deviceId.length < 1 || deviceId.length > 48 || !/^[a-zA-Z0-9_-]+$/.test(deviceId)) return null;
-  return { ...values, ...(sensors ? { sensors } : {}), ...(gasModuleC !== undefined ? { gasModuleC } : {}), deviceId, receivedAt: new Date().toISOString() };
+  return { ...values, ...(sensors ? { sensors } : {}), ...(gasModuleC !== undefined ? { gasModuleC } : {}), ...(gasSampling ? {gasSampling} : {}), deviceId, receivedAt };
 }
 
 export function isTelemetry(value: unknown): value is Telemetry {
@@ -96,10 +135,20 @@ export function isTelemetry(value: unknown): value is Telemetry {
   if (typeof v.deviceId !== "string") return false;
   if (!sensorKeys.every((key) => v[key] === null || (typeof v[key] === "number" && Number.isFinite(v[key])))) return false;
   if (v.gasModuleC !== undefined && v.gasModuleC !== null && (typeof v.gasModuleC !== "number" || !Number.isFinite(v.gasModuleC))) return false;
+  if (v.gasSampling !== undefined && !parseGasSampling(v.gasSampling,Date.parse(v.receivedAt))) return false;
   if (v.sensors !== undefined) {
     const sensors = v.sensors as Record<string, unknown>;
     if (!sensors || typeof sensors !== "object" || Array.isArray(sensors)) return false;
     if (!["cwt", "ebyte", "zeh100"].every(k => sensors[k] !== null && typeof sensors[k] === "object")) return false;
   }
   return true;
+}
+
+/** Last completed sample for auto mode; for continuous mode only a valid current triple. */
+export function completedGasSample(data: Telemetry | null): GasSample | null {
+  if (!data) return null;
+  if (data.gasSampling) return data.gasSampling.lastSample;
+  const z=data.sensors?.zeh100;
+  if (z && (!z.online || !z.dataValid || z.warmupLike)) return null;
+  return parseGasSample({co:data.co,h2:data.h2,voc:data.voc,sampleCount:1,measuredAt:data.receivedAt});
 }

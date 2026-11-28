@@ -1,5 +1,5 @@
 import type { Telemetry } from "./telemetry";
-import { gasHealth, gasReading, type LotResult, type Thresholds } from "./logic-tree";
+import { gasHealth, gasReading, gasSamplingLabel, type LotResult, type Thresholds } from "./logic-tree";
 
 // Informasi operator berbasis aturan, BUKAN sensor furan, prediksi laboratorium,
 // penilaian kesehatan paparan, atau sistem keselamatan pembakaran.
@@ -146,7 +146,13 @@ export function explainReadings(
   }
 
   // 4. CO dan VOC, tanpa klaim mengukur furan.
-  if (warmup || (diag && !gasOK)) {
+  if (current.gasSampling && current.gasSampling.state !== "sampling") {
+    const failed=current.gasSampling.state==="fault";
+    items.push(make("gas","Pemantauan gas",gasSamplingLabel(current,true),failed?"attention":"unknown",
+      failed?"Sensor perlu diperiksa.":"Pengukuran gas dilakukan secara berkala.",
+      "Angka terakhir bukan pembacaan gas saat ini.",failed?"Hubungi petugas.":"Pantau jadwal pengukuran berikutnya."));
+    if(failed) add("Hubungi petugas untuk memeriksa sensor gas.");
+  } else if (warmup || (diag && !gasOK)) {
     items.push(make("gas", "Gas CO dan VOC", warmup ? "MENYIAPKAN PEMBACAAN" : "SENSOR BELUM SIAP", "unknown",
       "Sensor gas belum siap memberikan pembacaan.",
       "Nilai yang kosong atau nol ketika sensor belum siap tidak boleh dianggap gas benar-benar nol.",
@@ -192,8 +198,8 @@ export function explainReadings(
       !diag.ebyte.online ? "sensor suhu" : null,
       !diag.ebyte.ch4Connected ? "sensor cerobong" : null,
       !diag.ebyte.ch5Connected ? "sensor tungku" : null,
-      !diag.zeh100.online ? "sensor gas" : null,
-      diag.zeh100.online && !diag.zeh100.dataValid ? "data gas belum siap" : null
+      (!current.gasSampling || current.gasSampling.state === "sampling") && !diag.zeh100.online ? "sensor gas" : null,
+      (!current.gasSampling || current.gasSampling.state === "sampling") && diag.zeh100.online && !diag.zeh100.dataValid ? "data gas belum siap" : null
     ].filter((v): v is string => v !== null);
     items.push(make("sensors", "Kondisi sensor", missing.length ? "PERLU DICEK" : "SEMUA STATUS TERBACA",
       missing.length ? "attention" : "info",

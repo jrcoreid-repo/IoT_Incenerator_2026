@@ -35,12 +35,13 @@ export type GasHealth = "ready" | "warmup" | "waiting" | "alarm" | "offline" | "
 // flag byte is retained in telemetry for diagnostics only, not interpreted here.
 export function gasReading(data: Telemetry | null, key: GasKey): number | null {
   const z = data?.sensors?.zeh100;
-  if (!data || (z && (!z.online || !z.dataValid || z.warmupLike))) return null;
+  if (!data || (data.gasSampling && (data.gasSampling.state !== "sampling" || !data.gasSampling.powerOn || !z)) || (z && (!z.online || !z.dataValid || z.warmupLike))) return null;
   return data[key] ?? null;
 }
 export function gasHealth(data: Telemetry | null, fresh: boolean): GasHealth {
   if (!fresh) return "offline";
   const z = data?.sensors?.zeh100;
+  if (data?.gasSampling && data.gasSampling.state !== "sampling") return data.gasSampling.state === "fault" ? "offline" : data.gasSampling.state === "warming_up" ? "warmup" : "waiting";
   if (z && !z.online) return "offline";
   if (z?.warmupLike) return "warmup";
   if (z && !z.dataValid) return "waiting";
@@ -133,7 +134,7 @@ export function evaluateLoT(
     } else rules.push("CO_BELOW_INTERNAL_THRESHOLD");
   } else {
     rules.push("CO_MISSING");
-    recommendations.push("Periksa pembacaan CO sebelum menyimpulkan kondisi gas.");
+    if (!current.gasSampling) recommendations.push("Periksa pembacaan CO sebelum menyimpulkan kondisi gas.");
   }
 
   if (numberAvailable(gasVoc)) {
@@ -144,7 +145,7 @@ export function evaluateLoT(
     } else rules.push("VOC_BELOW_INTERNAL_THRESHOLD");
   } else {
     rules.push("VOC_MISSING");
-    recommendations.push("Pastikan sensor VOC tersedia untuk evaluasi gas.");
+    if (!current.gasSampling) recommendations.push("Pastikan sensor VOC tersedia untuk evaluasi gas.");
   }
 
   if (numberAvailable(tempDelta)) {
@@ -205,9 +206,9 @@ export function evaluateLoT(
 
   if (events.length === 0) {
     rules.push("NO_INTERNAL_ALERT");
-    recommendations.push("Lanjutkan pengamatan tren suhu dan gas. Tidak ada ambang internal yang terlampaui pada data terkini.");
+    recommendations.push(current.gasSampling && current.gasSampling.state !== "sampling" ? "Pantau suhu dan tunggu pengukuran gas berikutnya." : "Lanjutkan pengamatan tren suhu dan gas. Tidak ada ambang internal yang terlampaui pada data terkini.");
   }
-  const severity: Severity = events.some(event => event.severity === "critical") ? "critical" : events.length > 0 ? "warning" : !numberAvailable(furnace) || !numberAvailable(gasCo) || !numberAvailable(gasVoc) ? "unknown" : "normal";
+  const severity: Severity = events.some(event => event.severity === "critical") ? "critical" : events.length > 0 ? "warning" : !numberAvailable(furnace) || !numberAvailable(gasCo) || !numberAvailable(gasVoc) || (current.gasSampling && !numberAvailable(gasReading(current,"h2"))) ? "unknown" : "normal";
   const summary = severity === "critical"
     ? "Ada peringatan yang perlu segera ditangani. Periksa proses melalui prosedur operasi dan keselamatan yang berlaku."
     : severity === "warning"
@@ -221,4 +222,14 @@ export function evaluateLoT(
     summary, rules, events, recommendations: [...new Set(recommendations)].slice(0, 6),
     validSensorCount: count
   };
+}
+
+/** Operator-facing status; old firmware retains its continuous mode. */
+export function gasSamplingLabel(data: Telemetry | null, fresh: boolean): string {
+  const health=gasHealth(data,fresh);
+  if (!fresh) return "Tidak terhubung · Data terakhir";
+  if (health==="alarm") return "Peringatan aktif";
+  const state=data?.gasSampling?.state;
+  if (state) return "Auto Sample : "+({standby:"Sensor standby · Tidak ada indikasi pembakaran",warming_up:"Menyiapkan pengukuran",sampling:"Sedang mengukur gas",resting:"Menunggu pengukuran berikutnya",recovering:"Pemulihan sensor otomatis",fault:"Sensor perlu diperiksa"}[state]);
+  return ({ready:"Pembacaan tersedia",warmup:"Menyiapkan pembacaan",waiting:"Menunggu pembacaan",offline:"Tidak terhubung",unknown:"Status belum tersedia"}[health as Exclude<GasHealth,"alarm">]);
 }

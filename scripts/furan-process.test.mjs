@@ -98,3 +98,11 @@ test("all flag byte values leave raw data, alarm thresholds and LoT score unchan
     assert.equal(JSON.stringify(evaluateLoT(packet,null)),baseline);
   }
 });
+
+test("auto mode never treats retained gas values as live during standby",()=>{
+  const packet=sample({furnace:200,co:300,h2:0,voc:0,gasSampling:{state:"resting",powerOn:false,lastSample:{co:300,h2:0,voc:0}}});
+  assert.equal(moduleExports.gasReading(packet,"co"),null);
+  assert.equal(moduleExports.gasHealth(packet,true),"waiting");
+  assert.equal(evaluateLoT(packet,null).furanIndex,null);
+  assert.equal(evaluateLoT(packet,null).severity,"unknown");
+});

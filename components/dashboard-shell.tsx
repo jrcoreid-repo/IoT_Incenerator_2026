@@ -6,9 +6,9 @@ import UserManagement from "@/components/user-management";
 import IncineratorVisual from "@/components/incinerator-visual";
 import VisionMonitor from "@/components/vision-monitor";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { buildTrendPlot } from "@/lib/history-plot";
-import type { Telemetry, TelemetryResponse, SensorKey } from "@/lib/telemetry";
-import { DEFAULT_THRESHOLDS, evaluateLoT, gasReading, gasHealth, type Thresholds, type RuleEvent } from "@/lib/logic-tree";
+import { buildTrendPlot, buildGasHistoryPlot } from "@/lib/history-plot";
+import type { GasSample, GasHistoryPoint, Telemetry, TelemetryResponse, SensorKey } from "@/lib/telemetry";
+import { DEFAULT_THRESHOLDS, evaluateLoT, gasReading, gasHealth, gasSamplingLabel, type Thresholds, type RuleEvent } from "@/lib/logic-tree";
 import { explainReadings } from "@/lib/lot-insights";
 
 type TabId = "beranda" | "riwayat" | "ai" | "vision" | "alarm" | "perangkat" | "pengaturan" | "pengguna";
@@ -145,8 +145,9 @@ function monitoringPresentation(severity: "normal" | "warning" | "critical" | "u
   return { label: "BELUM TERSEDIA", tone: "muted" };
 }
 
-function EventList({ events, live }: { events: RuleEvent[]; live: boolean }) {
+function EventList({ events, live, gasAvailable }: { events: RuleEvent[]; live: boolean; gasAvailable: boolean }) {
   if (!live) return <p className="no-data">Peringatan akan aktif setelah pembacaan terbaru tersedia.</p>;
+  if (events.length === 0 && !gasAvailable) return <p className="no-data">Belum ada pengukuran gas terbaru. Kondisi gas saat ini belum dapat dipastikan.</p>;
   if (events.length === 0) return <p className="no-data no-data-normal"><span className="status-label risk-safe">NORMAL</span> Tidak ada peringatan pada parameter yang terbaca. Pantau pembacaan secara berkala.</p>;
   return (
     <div className="event-list">
@@ -165,6 +166,8 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
   const isAdmin = mode === "admin";
   const [tab, setTab] = useState<TabId>("beranda");
   const [latest, setLatest] = useState<Telemetry | null>(null);
+  const [lastGasSample,setLastGasSample]=useState<GasSample|null>(null);
+  const [archiveGasSamples,setArchiveGasSamples]=useState<GasHistoryPoint[]>([]);
   const [history, setHistory] = useState<Telemetry[]>([]);
   const [storageReady, setStorageReady] = useState(true);
   const [apiError, setApiError] = useState("");
@@ -261,6 +264,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
         const data = await response.json() as TelemetryResponse;
         if (!active) return;
         setLatest(data.latest ?? null);
+        setLastGasSample(data.lastGasSample ?? null);
         setHistory(Array.isArray(data.history) ? data.history : []);
         setStorageReady(data.storageReady);
         setApiError("");
@@ -296,12 +300,13 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
         });
         if (response.status === 401) { window.location.replace("/login"); return; }
         const data = await response.json() as {
-          history?: Telemetry[]; total?: number; chartBucketSeconds?: number;
+          history?: Telemetry[]; gasSamples?: GasHistoryPoint[]; total?: number; chartBucketSeconds?: number;
           sampled?: boolean; error?: string
         };
         if (!response.ok) throw new Error(data.error ?? "Riwayat belum dapat dibaca.");
         if (!active) return;
         setArchiveHistory(Array.isArray(data.history) ? data.history : []);
+        setArchiveGasSamples(Array.isArray(data.gasSamples)?data.gasSamples:[]);
         setArchiveTotal(data.total ?? 0);
         // Large archives are costly to re-read; auto-refresh less frequently.
         nextDelayMs = (data.total ?? 0) > 300 ? 60000 : 10000;
@@ -380,12 +385,15 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
     ...item,
     furanIndex:evaluateLoT(item,index?items[index-1]:null,thresholds).furanIndex
   }))),[archiveHistory,thresholds]);
+  const gasChartData=useMemo(()=>buildGasHistoryPlot(archiveHistory,archiveGasSamples),[archiveHistory,archiveGasSamples]);
   const showArchiveChart = archiveHistory.length >= 1;
   const archiveSingleDot = archiveHistory.length === 1 ? { r: 5, strokeWidth: 2 } : false;
-  const display = (key: SensorKey, digits = 1) => formatNumber(key === "co" || key === "h2" || key === "voc" ? gasReading(latest, key) : latest?.[key], digits);
+  const display = (key: SensorKey, digits = 1) => formatNumber(key === "co" || key === "h2" || key === "voc" ? (latest?.gasSampling || !fresh ? lastGasSample?.[key] : gasReading(latest,key) ?? lastGasSample?.[key]) : latest?.[key], digits);
   const sensorActive = (...keys: SensorKey[]) => fresh && keys.some(key => key === "co" || key === "h2" || key === "voc" ? gasReading(latest, key) !== null : latest?.[key] != null);
   const gasState = gasHealth(latest, fresh);
-  const gasStateLabel = gasState === "alarm" ? "Peringatan aktif" : gasState === "offline" ? "Tidak terhubung" : gasState === "warmup" ? "Menyiapkan pembacaan" : gasState === "waiting" ? "Menunggu pembacaan" : gasState === "unknown" ? "Status belum tersedia" : "Pembacaan tersedia";
+  const gasStateLabel = gasSamplingLabel(latest,fresh && !webIssue);
+  const gasSampleTime=lastGasSample ? "Pengukuran terakhir: "+formatClock(lastGasSample.measuredAt) : "Belum ada hasil pengukuran";
+  const gasNote=gasSampleTime+" · "+gasStateLabel;
   const virtualSource = latest?.deviceId.startsWith("ESP32-VIRTUAL") ?? false;
   const connectionLabel = !storageReady ? "PENYIMPANAN BELUM SIAP" : offline ? "OFFLINE · DATA TERAKHIR" : webIssue ? "GANGGUAN WEB · DATA TERAKHIR" : fresh ? (virtualSource ? "SIMULASI AKTIF" : "PEMANTAUAN AKTIF") : "MENUNGGU DATA SENSOR";
   // Hanya nilai suhu tungku yang valid dan terbaru menentukan status membakar/tidak.
@@ -503,11 +511,11 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
               </div>
               <div className="hero-side">
                 <div className="hero-mini"><span>Suhu tungku</span><strong>{display("furnace")} °C</strong></div>
-                <div className="hero-mini"><span>Gas CO</span><strong>{display("co")} ppm</strong><small>{gasStateLabel}</small></div>
+                <div className="hero-mini"><span>Gas CO</span><strong>{display("co")} ppm</strong><small>{gasSampleTime}</small><small>{gasStateLabel}</small></div>
                 <div className="hero-time"><span>Data terakhir diterima</span><strong>{formatClock(latest?.receivedAt)}</strong></div>
               </div>
             </section>
-            <IncineratorVisual latest={latest} fresh={fresh} riskIndex={lot.furanIndex} riskPaused={furanPaused} connectionIssue={webIssue} />
+            <IncineratorVisual lastGasSample={lastGasSample} latest={latest} fresh={fresh} riskIndex={lot.furanIndex} riskPaused={furanPaused} connectionIssue={webIssue} />
             <section className="panel full-span lot-overview" aria-label="Penjelasan sederhana keadaan alat">
               <div className="lot-overview-copy">
                 <p className="section-kicker">JrAI Model · ARTI PEMBACAAN SEKARANG</p>
@@ -522,8 +530,8 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
             <section className="metric-grid inc-legacy-metrics" aria-label="Lima indikator utama">
               <MetricCard title="Suhu pembakaran" value={display("furnace")} unit="°C" icon={Flame} note="Sensor suhu tungku" tone="furnace" offline={offline} />
               <MetricCard title="Suhu cerobong" value={display("stack")} unit="°C" icon={Thermometer} note="Sensor suhu keluaran" tone="stack" offline={offline} />
-              <MetricCard title="Gas CO" value={display("co")} unit="ppm" icon={Gauge} note="Karbon monoksida" tone="co" offline={offline} />
-              <MetricCard title="Gas VOC" value={display("voc")} unit="ppm" icon={BarChart3} note="Senyawa organik volatil" tone="voc" offline={offline} />
+              <MetricCard title="Gas CO" value={display("co")} unit="ppm" icon={Gauge} note={gasNote} tone="co" offline={false} />
+              <MetricCard title="Gas VOC" value={display("voc")} unit="ppm" icon={BarChart3} note={gasNote} tone="voc" offline={false} />
               <article className={"metric-card furan-card risk-border-" + risk.tone}>
                 <div className="metric-card-head"><div className="metric-icon"><Activity size={18} /></div><span className={"furan-level status-label risk-" + risk.tone}>{risk.label}</span></div>
                 <div className="metric-body"><span className="metric-label">Prediksi risiko furan</span>
@@ -542,7 +550,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
               <div className="metric-grid">
                 <MetricCard title="Suhu lingkungan" value={display("ambient")} unit="°C" icon={Cloud} tone="ambient" offline={offline} />
                 <MetricCard title="Kelembapan" value={display("humidity")} unit="%" icon={Wind} tone="humidity" offline={offline} />
-                <MetricCard title="Gas H₂" value={display("h2")} unit="ppm" icon={Activity} tone="h2" offline={offline} />
+                <MetricCard title="Gas H₂" value={display("h2")} unit="ppm" icon={Activity} note={gasNote} tone="h2" offline={false} />
                 <MetricCard title="Indikator asap" value={display("smoke", 3)} unit="dB/m" icon={Wind} tone="smoke" offline={offline} />
               </div>
             </section>
@@ -556,7 +564,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
             </section>
             <section className="panel simple-alert-panel">
               <div className="panel-heading"><div><p className="section-kicker">Pemantauan otomatis</p><h2>Perlu diperhatikan</h2></div><AlertTriangle size={20} /></div>
-              <EventList events={lot.events} live={fresh} />
+              <EventList events={lot.events} live={fresh} gasAvailable={["co","h2","voc"].every(k=>gasReading(latest,k as "co"|"h2"|"voc")!==null)} />
             </section>
             <section className="panel device-summary">
               <div className="panel-heading"><div><p className="section-kicker">Konektivitas</p><h2>Status perangkat</h2></div><ShieldCheck size={19} /></div>
@@ -625,11 +633,11 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
 <Line type="monotone" dataKey="stackTrend" name="Cerobong" stroke="#a4a945" unit=" °C" strokeWidth={2.3} dot={archiveSingleDot} connectNulls={false} isAnimationActive={false} />
              </LineChart></ResponsiveContainer></div> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
            </div>
-           <div className="panel full-span history-plot"><div className="panel-heading"><div><p className="section-kicker">Parameter gas</p><h2>Tren CO, H₂, VOC</h2></div><span className="chip">ppm</span></div>
-             {showArchiveChart ? <div className="chart-wrap history-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={archiveChartData} margin={{top:8,right:10,left:0,bottom:8}}><CartesianGrid strokeDasharray="3 5" vertical={false} /><XAxis type="number" dataKey="timeMs" domain={["dataMin","dataMax"]} tickCount={4} minTickGap={32} tickFormatter={historyTick} tickMargin={10} /><YAxis width={44} domain={[0,"auto"]}/><Tooltip labelFormatter={historyTooltipTime} formatter={historyGasValue} /><Legend iconType="plainline" wrapperStyle={{fontSize:12,paddingTop:10}} />
-               <Line type="monotone" dataKey="coTrend" name="CO" stroke="#d98235" unit=" ppm" strokeWidth={2.3} dot={archiveSingleDot} connectNulls={false} isAnimationActive={false} />
-<Line type="monotone" dataKey="h2Trend" name="H₂" stroke="#777acb" unit=" ppm" strokeWidth={2.3} dot={archiveSingleDot} connectNulls={false} isAnimationActive={false} />
-<Line type="monotone" dataKey="vocTrend" name="VOC" stroke="#169f91" unit=" ppm" strokeWidth={2.3} dot={archiveSingleDot} connectNulls={false} isAnimationActive={false} />
+           <div className="panel full-span history-plot"><div className="panel-heading"><div><p className="section-kicker">Parameter gas</p><h2>Tren CO, H₂, VOC</h2>{archiveGasSamples.length>0 && <p className="muted">Pengukuran berkala · Garis penghubung adalah perkiraan tren.</p>}</div><span className="chip">ppm</span></div>
+             {showArchiveChart ? <div className="chart-wrap history-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={gasChartData} margin={{top:8,right:10,left:0,bottom:8}}><CartesianGrid strokeDasharray="3 5" vertical={false} /><XAxis type="number" dataKey="timeMs" domain={["dataMin","dataMax"]} tickCount={4} minTickGap={32} tickFormatter={historyTick} tickMargin={10} /><YAxis width={44} domain={[0,"auto"]}/><Tooltip labelFormatter={historyTooltipTime} formatter={historyGasValue} /><Legend iconType="plainline" wrapperStyle={{fontSize:12,paddingTop:10}} />
+               <Line type="monotone" dataKey="coTrend" name="CO" stroke="#d98235" unit=" ppm" strokeWidth={2.3} dot={archiveGasSamples.length===1?{r:4}:archiveSingleDot} connectNulls={false} isAnimationActive={false} />
+<Line type="monotone" dataKey="h2Trend" name="H₂" stroke="#777acb" unit=" ppm" strokeWidth={2.3} dot={archiveGasSamples.length===1?{r:4}:archiveSingleDot} connectNulls={false} isAnimationActive={false} />
+<Line type="monotone" dataKey="vocTrend" name="VOC" stroke="#169f91" unit=" ppm" strokeWidth={2.3} dot={archiveGasSamples.length===1?{r:4}:archiveSingleDot} connectNulls={false} isAnimationActive={false} />
              </LineChart></ResponsiveContainer></div> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
            </div>
            <div className="panel full-span history-plot"><div className="panel-heading"><div><p className="section-kicker">Kondisi lingkungan</p><h2>Suhu udara</h2></div><span className="chip">°C</span></div>
@@ -697,7 +705,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
 
         {tab === "alarm" && <section className="page-grid">
           <div className="panel full-span"><div className="panel-heading"><div><p className="section-kicker">Notifikasi proses</p><h2>Peringatan parameter</h2></div><Bell size={22} /></div>
-            <EventList events={lot.events} live={fresh} />
+            <EventList events={lot.events} live={fresh} gasAvailable={["co","h2","voc"].every(k=>gasReading(latest,k as "co"|"h2"|"voc")!==null)} />
             <p className="data-origin-note">Ambang bersifat pengaturan pemantauan internal; gunakan prosedur keselamatan dan pemeriksaan emisi yang berlaku untuk keputusan operasional.</p>
           </div>
         </section>}

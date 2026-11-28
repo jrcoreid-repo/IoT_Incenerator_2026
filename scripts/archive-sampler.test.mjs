@@ -115,3 +115,38 @@ test("short time gaps bridge but device boundaries, long gaps and open ends rema
   assert.equal(plot.at(-1).coTrend,null);
   assert.equal(buildTrendPlot([gasPoint(0,0),gasPoint(1,0),gasPoint(100,90),gasPoint(101,90)])[2].coTrend,null);
 });
+
+test("auto samples survive archive thinning and duplicate heartbeat packets",()=>{
+  const sampler=new ArchiveChartSampler();
+  for(let i=0;i<3600;i++){
+    const cycle=Math.floor(i/60), measuredAt=new Date(1794232800000+cycle*600000).toISOString();
+    sampler.add({...gasPoint(i,null),gasSampling:{lastSample:{co:cycle,h2:0,voc:0,sampleCount:20,measuredAt}}});
+  }
+  const result=sampler.finish();
+  assert.equal(result.gasSamples.length,60);
+  assert.equal(result.gasSamples.at(-1).co,59);
+  assert.ok(result.history.length<=300);
+});
+test("auto gas chart bridges a successful cycle but not long gaps",async()=>{
+  const {buildGasHistoryPlot}=await import("data:text/javascript;base64,"+Buffer.from(plotJs).toString("base64"));
+  const samples=[0,600,2400].map((s,i)=>({deviceId:"A",measuredAt:new Date(1794232800000+s*1000).toISOString(),co:i*10,h2:0,voc:0,sampleCount:20}));
+  const result=buildGasHistoryPlot([],samples);
+  assert.equal(result[1].coTrend,5);
+  assert.ok(result[1].estimatedKeys.includes("coTrend"));
+  assert.equal(result[3].coTrend,null);
+});
+
+test("gas sampling payload is optional and validates completed sample independently",async()=>{
+  const src=readFileSync(new URL("../lib/telemetry.ts",import.meta.url),"utf8");
+  const js=ts.transpileModule(src,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+  const {parseTelemetry,completedGasSample}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+  const measuredAt=new Date(Date.now()-60000).toISOString();
+  const body={deviceId:"A",furnace:100,co:42,h2:0,voc:0};
+  assert.equal(parseTelemetry(body).co,42);
+  const gasSampling={mode:"auto",state:"resting",powerOn:false,combustionActive:true,cycleIntervalSec:600,samplingDurationSec:60,warmupElapsedSec:0,retryCount:0,lastSample:{co:0,h2:2,voc:3,sampleCount:20,measuredAt},nextSampleAt:null};
+  const parsed=parseTelemetry({...body,gasSampling});
+  assert.equal(parsed.co,null);
+  assert.equal(completedGasSample(parsed).co,0);
+  assert.equal(parseTelemetry({...body,gasSampling:{...gasSampling,powerOn:true}}),null);
+  assert.equal(parseTelemetry({...body,gasSampling:{...gasSampling,lastSample:{...gasSampling.lastSample,co:-1}}}),null);
+});

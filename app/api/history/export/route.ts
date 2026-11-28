@@ -19,7 +19,9 @@ function formatRow(item: Telemetry) {
   return [
     safeCsvText(item.receivedAt),
     safeCsvText(item.deviceId),
-    ...sensorKeys.map(key => item[key] === null ? "" : String(item[key]))
+    ...sensorKeys.map(key => item[key] === null ? "" : String(item[key])),
+    item.gasSampling?.state ?? "", item.gasSampling?.lastSample?.measuredAt ?? "",
+    ...(["co","h2","voc","sampleCount"] as const).map(k=>item.gasSampling?.lastSample?.[k] ?? "")
   ].join(",") + "\r\n";
 }
 
@@ -42,7 +44,7 @@ export async function GET(request: Request) {
       if (request.signal.aborted) { controller.close(); return; }
       try {
         if (first) {
-          controller.enqueue(encoder.encode("\uFEFF" + ["received_at_utc", "device_id", ...sensorKeys].join(",") + "\r\n"));
+          controller.enqueue(encoder.encode("\uFEFF" + ["received_at_utc", "device_id", ...sensorKeys,"gas_sampling_state","gas_sample_measured_at","gas_sample_co","gas_sample_h2","gas_sample_voc","gas_sample_count"].join(",") + "\r\n"));
           first = false;
           return;
         }
