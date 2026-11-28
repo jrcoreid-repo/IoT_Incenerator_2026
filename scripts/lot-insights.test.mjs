@@ -51,7 +51,7 @@ test("offline or missing packet stops all sensor conclusions", () => {
   assert.equal(missing.insights.length,1);
   assert.match(missing.subheading,/Nilai suhu dan gas belum tersedia/i);
   assert.match(old.insights[0].meaning,/JRAIoT/i);
-  assert.match(old.insights[0].action,/JRAIoT/i);
+  assert.match(old.insights[0].action,/daya alat dan sambungan internet/i);
   assert.ok(old.actions.some(action => /JRAIoT/.test(action)));
 });
 
@@ -124,4 +124,13 @@ test("raw flag byte does not change operator report or experimental furan score"
   const baseline=report(sample({furnace:95.4,co:209,voc:200,sensors}));
   assert.equal(JSON.stringify(lot),JSON.stringify(baseline.lot));
   assert.equal(byId(info,"gas").status,byId(baseline.info,"gas").status);
+});
+
+test("auto standby is planned rather than a sensor failure",()=>{
+ const sensors=readySensors(); sensors.zeh100.online=false; sensors.zeh100.dataValid=false;
+ const {lot,info}=report(sample({sensors,co:null,h2:null,voc:null,gasSampling:{mode:"auto",state:"standby",powerOn:false,combustionActive:false}}));
+ assert.equal(lot.severity,"unknown");
+ assert.match(byId(info,"gas").status,/sensor standby/i);
+ assert.equal(byId(info,"gas").tone,"unknown");
+ assert.equal(byId(info,"sensors").status,"SEMUA STATUS TERBACA");
 });
