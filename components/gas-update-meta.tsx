@@ -18,13 +18,13 @@ export function GasUpdateMeta({ sample, status, tone }: {
   const standby=auto && detail==="Sensor standby · Tidak ada indikasi pembakaran";
   return <div className="gas-update-meta">
     <div className="gas-update-time">
-      <span className="gas-update-label">Update sensor gas</span>
+      <span className="gas-update-label">Hasil pengukuran gas</span>
       {valid && date && sample ? <time dateTime={sample.measuredAt} title={sample.measuredAt}>{dateFormat.format(date)} · {timeFormat.format(date)} WIB</time>
         : <span className="gas-update-empty">Belum ada hasil pengukuran</span>}
     </div>
     <div className={"gas-update-status"+(tone?" gas-update-"+tone:"")}>
-      {auto && <span className="gas-update-mode">Auto Sample : </span>}
-      {standby?"Sensor standby":detail}
+      
+      {standby?"Sensor standby":detail==="Menunggu pengukuran berikutnya"?"Menunggu jadwal pengukuran berikutnya":detail}
       {standby && <span className="gas-update-detail">Tidak ada indikasi pembakaran</span>}
     </div>
   </div>;

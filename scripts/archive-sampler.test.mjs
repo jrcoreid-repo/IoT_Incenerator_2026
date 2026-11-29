@@ -150,3 +150,36 @@ test("gas sampling payload is optional and validates completed sample independen
   assert.equal(parseTelemetry({...body,gasSampling:{...gasSampling,powerOn:true}}),null);
   assert.equal(parseTelemetry({...body,gasSampling:{...gasSampling,lastSample:{...gasSampling.lastSample,co:-1}}}),null);
 });
+
+test("raw coverage detects outages independent of 300-point archive thinning",async()=>{
+  const {ArchiveCoverage}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+  const base=1794232800000,sampler=new ArchiveChartSampler();
+  for(let i=0;i<2000;i++){
+    const ms=base+i*10000+(i>=1000?2400000:0);
+    sampler.add({...gasPoint(i,2),receivedAt:new Date(ms).toISOString(),furnace:120,stack:80,ambient:28,humidity:65});
+  }
+  const out=sampler.finish(),offline=out.gaps.filter(g=>g.kind==="connection");
+  assert.equal(offline.length,1);assert.equal(offline[0].from,base+999*10000);assert.equal(offline[0].to,base+1000*10000+2400000);
+  assert.ok(offline[0].keys.includes("furanTrend"));assert.ok(out.history.length<=300);
+  const normal=new ArchiveCoverage();for(let i=0;i<1000;i++)normal.add({...gasPoint(i,2),furnace:120,stack:80,ambient:28,humidity:65});
+  assert.equal(normal.finish().filter(g=>g.kind==="connection").length,0);
+});
+test("periodic gas sampling is not a data outage; cold furan is a planned pause",async()=>{
+  const sampler=new ArchiveChartSampler(),base=1794232800000;
+  for(let i=0;i<180;i++){
+    const cycle=Math.floor(i/60),at=base+i*10000;
+    sampler.add({...gasPoint(i,null),furnace:30,stack:30,ambient:25,humidity:60,gasSampling:{state:"resting",lastSample:{co:0,h2:0,voc:0,sampleCount:20,measuredAt:new Date(base+cycle*600000).toISOString()}}});
+  }
+  const gaps=sampler.finish().gaps;
+  assert.ok(gaps.some(g=>g.kind==="paused"&&g.keys.includes("furanTrend")));
+  assert.ok(!gaps.some(g=>g.kind==="missing"&&g.keys.includes("coTrend")));
+});
+test("chart gap mask inserts null and preserves other channels without changing source",async()=>{
+  const {maskPlotGaps,chartGapBands}=await import("data:text/javascript;base64,"+Buffer.from(plotJs).toString("base64"));
+  const raw=[{...gasPoint(0,1),furnace:100,stack:50},{...gasPoint(100,2),furnace:110,stack:60}];
+  const base=Date.parse(raw[0].receivedAt),end=Date.parse(raw[1].receivedAt);
+  const gaps=[{from:base,to:end,kind:"missing",keys:["furnaceTrend"],long:true}];
+  const rows=buildTrendPlot(raw,gaps),before=JSON.stringify(rows),masked=maskPlotGaps(rows,gaps,["furnaceTrend","stackTrend"],[base,end]);
+  assert.equal(masked[1].furnaceTrend,null);assert.equal(typeof masked[1].stackTrend,"number");
+  assert.equal(JSON.stringify(rows),before);assert.equal(chartGapBands(gaps,["furnaceTrend"],[base,end]).length,1);
+});

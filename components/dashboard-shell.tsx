@@ -6,7 +6,8 @@ import UserManagement from "@/components/user-management";
 import IncineratorVisual from "@/components/incinerator-visual";
 import { GasUpdateMeta } from "@/components/gas-update-meta";
 import VisionMonitor from "@/components/vision-monitor";
-import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { TelemetryTrendChart } from "@/components/telemetry-trend-chart";
+import { ArchiveCoverage, type PlotGap } from "@/lib/archive-chart-sampler";
 import { buildTrendPlot, buildGasHistoryPlot } from "@/lib/history-plot";
 import type { GasSample, GasHistoryPoint, Telemetry, TelemetryResponse, SensorKey } from "@/lib/telemetry";
 import { DEFAULT_THRESHOLDS, evaluateLoT, gasReading, gasHealth, gasSamplingLabel, type Thresholds, type RuleEvent } from "@/lib/logic-tree";
@@ -100,7 +101,7 @@ function historyTooltipTime(value: unknown) {
 }
 function formatClock(iso: string | undefined) {
   if (!iso) return "—";
-  return new Date(iso).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "medium" });
+  return new Date(iso).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "medium", timeZone:"Asia/Jakarta" })+" WIB";
 }
 const TELEMETRY_OFFLINE_AFTER_MS = 60_000; // Six nominal 10-second reporting intervals.
 type SensorTone = "furnace" | "stack" | "co" | "voc" | "ambient" | "humidity" | "h2" | "smoke";
@@ -169,6 +170,8 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
   const [latest, setLatest] = useState<Telemetry | null>(null);
   const [lastGasSample,setLastGasSample]=useState<GasSample|null>(null);
   const [archiveGasSamples,setArchiveGasSamples]=useState<GasHistoryPoint[]>([]);
+  const [archiveGaps,setArchiveGaps]=useState<PlotGap[]>([]);
+  const [archiveDomain,setArchiveDomain]=useState<[number,number]|null>(null);
   const [history, setHistory] = useState<Telemetry[]>([]);
   const [storageReady, setStorageReady] = useState(true);
   const [apiError, setApiError] = useState("");
@@ -301,13 +304,16 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
         });
         if (response.status === 401) { window.location.replace("/login"); return; }
         const data = await response.json() as {
-          history?: Telemetry[]; gasSamples?: GasHistoryPoint[]; total?: number; chartBucketSeconds?: number;
+          history?: Telemetry[]; gasSamples?: GasHistoryPoint[]; gaps?:PlotGap[]; from?:string; to?:string; total?: number; chartBucketSeconds?: number;
           sampled?: boolean; error?: string
         };
         if (!response.ok) throw new Error(data.error ?? "Riwayat belum dapat dibaca.");
         if (!active) return;
         setArchiveHistory(Array.isArray(data.history) ? data.history : []);
         setArchiveGasSamples(Array.isArray(data.gasSamples)?data.gasSamples:[]);
+        setArchiveGaps(Array.isArray(data.gaps)?data.gaps:[]);
+        const from=Date.parse(data.from??""),to=Date.parse(data.to??"");
+        setArchiveDomain(Number.isFinite(from)&&Number.isFinite(to)&&to>=from?[from,to]:null);
         setArchiveTotal(data.total ?? 0);
         // Large archives are costly to re-read; auto-refresh less frequently.
         nextDelayMs = (data.total ?? 0) > 300 ? 60000 : 10000;
@@ -380,15 +386,16 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
   const lot = useMemo(() => evaluateLoT(latest, previous, thresholds, fresh), [latest, previous, thresholds, fresh]);
   const operatorReport = useMemo(() => explainReadings(latest, previous, lot, thresholds, fresh),
     [latest, previous, lot, thresholds, fresh]);
-  const chartData = useMemo(() => buildTrendPlot(history.slice(-120)), [history]);
+  const liveGaps=useMemo(()=>{const coverage=new ArchiveCoverage(thresholds.transitionTemp);history.slice(-120).forEach(p=>coverage.add(p));return coverage.finish(undefined,now||undefined);},[history,thresholds.transitionTemp,now]);
+  const chartData = useMemo(() => buildTrendPlot(history.slice(-120),liveGaps), [history,liveGaps]);
+  const liveDomain:[number,number]=[chartData[0]?.timeMs??now,Math.max(chartData.at(-1)?.timeMs??now,now)];
   const showChart = history.length >= 2;
   const archiveChartData = useMemo(() => buildTrendPlot(archiveHistory.map((item,index,items)=>({
     ...item,
     furanIndex:evaluateLoT(item,index?items[index-1]:null,thresholds).furanIndex
-  }))),[archiveHistory,thresholds]);
-  const gasChartData=useMemo(()=>buildGasHistoryPlot(archiveHistory,archiveGasSamples),[archiveHistory,archiveGasSamples]);
-  const showArchiveChart = archiveHistory.length >= 1;
-  const archiveSingleDot = archiveHistory.length === 1 ? { r: 5, strokeWidth: 2 } : false;
+  })),archiveGaps),[archiveHistory,thresholds,archiveGaps]);
+  const gasChartData=useMemo(()=>buildGasHistoryPlot(archiveHistory,archiveGasSamples,archiveGaps),[archiveHistory,archiveGasSamples,archiveGaps]);
+  const showArchiveChart = archiveDomain!==null;
   const display = (key: SensorKey, digits = 1) => formatNumber(key === "co" || key === "h2" || key === "voc" ? (latest?.gasSampling || !fresh ? lastGasSample?.[key] : gasReading(latest,key) ?? lastGasSample?.[key]) : latest?.[key], digits);
   const sensorActive = (...keys: SensorKey[]) => fresh && keys.some(key => key === "co" || key === "h2" || key === "voc" ? gasReading(latest, key) !== null : latest?.[key] != null);
   const gasState = gasHealth(latest, fresh);
@@ -510,9 +517,9 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
                 </div>
               </div>
               <div className="hero-side">
-                <div className="hero-mini"><span>Suhu tungku</span><strong>{display("furnace")} °C</strong></div>
+                <div className="hero-mini hero-temperature-mini"><span>Suhu tungku</span><strong>{display("furnace")} °C</strong><small className="hero-sensor-caption">{fresh&&!webIssue&&latest?.furnace!=null?"Dipantau terus-menerus":"Pembacaan terakhir"}</small></div>
                 <div className="hero-mini hero-gas-mini"><span>Gas CO</span><strong>{display("co")} ppm</strong>{gasMeta}</div>
-                <div className="hero-time"><span>Data terakhir diterima</span><strong>{formatClock(latest?.receivedAt)}</strong></div>
+                <div className={"hero-time hero-connection "+(fresh&&!webIssue?"is-connected":offline||webIssue?"is-disconnected":"is-waiting")}><div className="hero-connection-state"><Wifi size={16}/><b>{webIssue?"KONEKSI WEB TERGANGGU":fresh?"ALAT TERHUBUNG":offline?"ALAT TIDAK TERHUBUNG":"MENUNGGU KONEKSI ALAT"}</b></div><small>Komunikasi terakhir dengan server</small><time dateTime={latest?.receivedAt}>{formatClock(latest?.receivedAt)}</time><small>Berbeda dari waktu pengukuran gas.</small></div>
               </div>
             </section>
             <IncineratorVisual lastGasSample={lastGasSample} latest={latest} fresh={fresh} riskIndex={lot.furanIndex} riskPaused={furanPaused} connectionIssue={webIssue} />
@@ -556,11 +563,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
             </section>
             <section className="panel chart-panel full-span">
               <div className="panel-heading"><div><p className="section-kicker">Grafik telemetry</p><h2>Tren suhu</h2></div><span className="chip">TEMPERATURE / °C</span></div>
-              {showChart ? <div className="chart-wrap"><ResponsiveContainer width="100%" height="100%">
-                <LineChart data={chartData}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis type="number" dataKey="timeMs" domain={["dataMin","dataMax"]} tickCount={4} minTickGap={32} tickFormatter={historyTick} /><YAxis /><Tooltip labelFormatter={historyTooltipTime} formatter={historyEnvironmentValue} />
-                  <Line type="monotone" dataKey="furnaceTrend" name="Tungku" stroke="#4ed7a2" strokeWidth={2.7} dot={false} connectNulls={false} isAnimationActive={false} />
-                  <Line type="monotone" dataKey="stackTrend" name="Cerobong" stroke="#c2dd94" strokeWidth={2.3} dot={false} connectNulls={false} isAnimationActive={false} />
-                </LineChart></ResponsiveContainer></div> : <p className="no-data">Grafik akan tersedia setelah beberapa pembacaan diterima.</p>}
+              {showChart ? <TelemetryTrendChart data={chartData} gaps={liveGaps} keys={["furnaceTrend","stackTrend"]} range={liveDomain} live/> : <p className="no-data">Grafik akan tersedia setelah beberapa pembacaan diterima.</p>}
             </section>
             <section className="panel simple-alert-panel">
               <div className="panel-heading"><div><p className="section-kicker">Pemantauan otomatis</p><h2>Perlu diperhatikan</h2></div><AlertTriangle size={20} /></div>
@@ -628,33 +631,20 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
           </div>
           <div className="panel full-span history-plot"><div className="panel-heading"><div><p className="section-kicker">Riwayat sensor</p><h2>Suhu pembakaran dan cerobong</h2></div><span className="chip">°C</span></div>
              
-             {showArchiveChart ? <div className="chart-wrap history-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={archiveChartData} margin={{top:8,right:10,left:0,bottom:8}}><CartesianGrid strokeDasharray="3 5" vertical={false} /><XAxis type="number" dataKey="timeMs" domain={["dataMin","dataMax"]} tickCount={4} minTickGap={32} tickFormatter={historyTick} tickMargin={10} /><YAxis width={44} /><Tooltip labelFormatter={historyTooltipTime} formatter={historyEnvironmentValue} /><Legend iconType="plainline" wrapperStyle={{fontSize:12,paddingTop:10}} />
-               <Line type="monotone" dataKey="furnaceTrend" name="Tungku" stroke="#279b72" unit=" °C" strokeWidth={2.3} dot={archiveSingleDot} connectNulls={false} isAnimationActive={false} />
-<Line type="monotone" dataKey="stackTrend" name="Cerobong" stroke="#a4a945" unit=" °C" strokeWidth={2.3} dot={archiveSingleDot} connectNulls={false} isAnimationActive={false} />
-             </LineChart></ResponsiveContainer></div> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
+             {showArchiveChart && archiveDomain ? <TelemetryTrendChart data={archiveChartData} gaps={archiveGaps} keys={["furnaceTrend","stackTrend"]} range={archiveDomain}/> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
            </div>
            <div className="panel full-span history-plot"><div className="panel-heading"><div><p className="section-kicker">Parameter gas</p><h2>Tren CO, H₂, VOC</h2>{archiveGasSamples.length>0 && <p className="muted">Pengukuran berkala · Garis penghubung adalah perkiraan tren.</p>}</div><span className="chip">ppm</span></div>
-             {showArchiveChart ? <div className="chart-wrap history-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={gasChartData} margin={{top:8,right:10,left:0,bottom:8}}><CartesianGrid strokeDasharray="3 5" vertical={false} /><XAxis type="number" dataKey="timeMs" domain={["dataMin","dataMax"]} tickCount={4} minTickGap={32} tickFormatter={historyTick} tickMargin={10} /><YAxis width={44} domain={[0,"auto"]}/><Tooltip labelFormatter={historyTooltipTime} formatter={historyGasValue} /><Legend iconType="plainline" wrapperStyle={{fontSize:12,paddingTop:10}} />
-               <Line type="monotone" dataKey="coTrend" name="CO" stroke="#d98235" unit=" ppm" strokeWidth={2.3} dot={archiveGasSamples.length===1?{r:4}:archiveSingleDot} connectNulls={false} isAnimationActive={false} />
-<Line type="monotone" dataKey="h2Trend" name="H₂" stroke="#777acb" unit=" ppm" strokeWidth={2.3} dot={archiveGasSamples.length===1?{r:4}:archiveSingleDot} connectNulls={false} isAnimationActive={false} />
-<Line type="monotone" dataKey="vocTrend" name="VOC" stroke="#169f91" unit=" ppm" strokeWidth={2.3} dot={archiveGasSamples.length===1?{r:4}:archiveSingleDot} connectNulls={false} isAnimationActive={false} />
-             </LineChart></ResponsiveContainer></div> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
+             {showArchiveChart && archiveDomain ? <TelemetryTrendChart data={gasChartData} gaps={archiveGaps} keys={["coTrend","h2Trend","vocTrend"]} range={archiveDomain}/> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
            </div>
            <div className="panel full-span history-plot"><div className="panel-heading"><div><p className="section-kicker">Kondisi lingkungan</p><h2>Suhu udara</h2></div><span className="chip">°C</span></div>
-             {showArchiveChart ? <div className="chart-wrap history-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={archiveChartData} margin={{top:8,right:10,left:0,bottom:8}}><CartesianGrid strokeDasharray="3 5" vertical={false} /><XAxis type="number" dataKey="timeMs" domain={["dataMin","dataMax"]} tickCount={4} minTickGap={32} tickFormatter={historyTick} tickMargin={10} /><YAxis width={44} /><Tooltip labelFormatter={historyTooltipTime} formatter={historyEnvironmentValue} /><Legend iconType="plainline" wrapperStyle={{fontSize:12,paddingTop:10}} />
-               <Line type="monotone" dataKey="ambientTrend" name="Suhu udara" stroke="#258f74" unit=" °C" strokeWidth={2.3} dot={archiveSingleDot} connectNulls={false} isAnimationActive={false} />
-             </LineChart></ResponsiveContainer></div> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
+             {showArchiveChart && archiveDomain ? <TelemetryTrendChart data={archiveChartData} gaps={archiveGaps} keys={["ambientTrend"]} range={archiveDomain}/> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
            </div>
            <div className="panel full-span history-plot"><div className="panel-heading"><div><p className="section-kicker">Kondisi lingkungan</p><h2>Kelembapan lingkungan</h2></div><span className="chip">% RH</span></div>
              
-             {showArchiveChart ? <div className="chart-wrap history-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={archiveChartData} margin={{top:8,right:10,left:0,bottom:8}}><CartesianGrid strokeDasharray="3 5" vertical={false} /><XAxis type="number" dataKey="timeMs" domain={["dataMin","dataMax"]} tickCount={4} minTickGap={32} tickFormatter={historyTick} tickMargin={10} /><YAxis width={44} domain={[0,100]}/><Tooltip labelFormatter={historyTooltipTime} formatter={historyEnvironmentValue} /><Legend iconType="plainline" wrapperStyle={{fontSize:12,paddingTop:10}} />
-               <Line type="monotone" dataKey="humidityTrend" name="Kelembapan" stroke="#448bb8" unit=" %" strokeWidth={2.3} dot={archiveSingleDot} connectNulls={false} isAnimationActive={false} />
-             </LineChart></ResponsiveContainer></div> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
+             {showArchiveChart && archiveDomain ? <TelemetryTrendChart data={archiveChartData} gaps={archiveGaps} keys={["humidityTrend"]} range={archiveDomain} yMax={100}/> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
            </div>
            <div className="panel full-span history-plot"><div className="panel-heading"><div><p className="section-kicker">JrAI Model</p><h2>Perkiraan risiko furan</h2></div><span className="chip">0–100</span></div>
-             {showArchiveChart ? <div className="chart-wrap history-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={archiveChartData} margin={{top:8,right:10,left:0,bottom:8}}><CartesianGrid strokeDasharray="3 5" vertical={false} /><XAxis type="number" dataKey="timeMs" domain={["dataMin","dataMax"]} tickCount={4} minTickGap={32} tickFormatter={historyTick} tickMargin={10} /><YAxis width={44} domain={[0,100]}/><Tooltip labelFormatter={historyTooltipTime} formatter={historyGasValue} /><Legend iconType="plainline" wrapperStyle={{fontSize:12,paddingTop:10}} />
-               <Line type="monotone" dataKey="furanTrend" name="Indeks proses" stroke="#7d9d49" unit="" strokeWidth={2.3} dot={archiveSingleDot} connectNulls={false} isAnimationActive={false} />
-             </LineChart></ResponsiveContainer></div> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
+             {showArchiveChart && archiveDomain ? <TelemetryTrendChart data={archiveChartData} gaps={archiveGaps} keys={["furanTrend"]} range={archiveDomain} yMax={100}/> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
            </div>
            </section>}
 
@@ -672,7 +662,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
                 <p className="section-kicker">RINGKASAN KONDISI ALAT</p>
                 <h3>{operatorReport.headline}</h3>
                 <p>{operatorReport.subheading}</p>
-                <small>{operatorReport.time ? "Data terakhir diterima: " + formatClock(operatorReport.time) : "Belum ada data dari alat"}</small>
+                <small>{operatorReport.time ? "Komunikasi terakhir: " + formatClock(operatorReport.time) : "Belum ada data dari alat"}</small>
               </div>
               <div className="lot-insight-grid">
                 {operatorReport.insights.map(insight =>
@@ -713,10 +703,10 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
         {tab === "perangkat" && <section className="page-grid">
           <div className="panel full-span"><div className="panel-heading"><div><p className="section-kicker">Perangkat & jaringan</p><h2>Koneksi perangkat</h2></div><Wifi size={22} /></div>
             <div className="device-table">
-              <div className="device-table-row header"><span>Perangkat</span><span>Antarmuka</span><span>Status</span><span>Data terakhir</span></div>
+              <div className="device-table-row header"><span>Perangkat</span><span>Antarmuka</span><span>Status</span><span>Komunikasi / pengukuran terakhir</span></div>
               <div className="device-table-row"><strong>{virtualSource ? "Pengirim virtual" : "Alat pengirim data"}</strong><span>Koneksi data internet</span><span>{fresh ? "Terhubung" : "Tidak terhubung"}</span><span>{formatClock(latest?.receivedAt)}</span></div>
               <div className="device-table-row"><strong>Suhu tungku &amp; cerobong</strong><span>Kabel sensor</span><span>{sensorActive("furnace","stack") ? "Data tersedia" : "Belum terbaca"}</span><span>—</span></div>
-              <div className="device-table-row"><strong>Sensor gas</strong><span>Kabel sensor</span><span>{gasStateLabel}</span><span>—</span></div>
+              <div className="device-table-row"><strong>Sensor gas</strong><span>Kabel sensor</span><span>{gasStateLabel}</span><span>{formatClock(lastGasSample?.measuredAt)}</span></div>
               <div className="device-table-row"><strong>Sensor lingkungan</strong><span>Kabel sensor</span><span>{sensorActive("ambient","humidity") ? "Data tersedia" : "Belum terbaca"}</span><span>—</span></div>
               <div className="device-table-row"><strong>Penyimpanan data</strong><span>Server pemantauan</span><span>{storageReady ? "Siap" : "Belum dikonfigurasi"}</span><span>—</span></div>
             </div>

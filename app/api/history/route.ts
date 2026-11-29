@@ -3,6 +3,7 @@ import { currentSession } from "@/lib/current-session";
 import { LOG_INTERVAL_MS, iterateArchived } from "@/lib/telemetry-store";
 import { ArchiveChartSampler } from "@/lib/archive-chart-sampler";
 import { parseArchiveRange } from "@/lib/archive-range";
+import { readThresholds } from "@/lib/shared-thresholds";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,11 +19,12 @@ export async function GET(request: Request) {
     // Every archived reading is shown for short tests (<=300 entries).
     // Large ranges are reduced in a single bounded pass, keeping the newest
     // reading and avoiding time buckets that collapse brief sessions to 1 dot.
-    const sampler = new ArchiveChartSampler();
+    const thresholds=await readThresholds();
+    const sampler = new ArchiveChartSampler(thresholds.transitionTemp);
     for await (const reading of iterateArchived(fromMs, toMs)) sampler.add(reading);
-    const { history, gasSamples, total, chartBucketSeconds, sampled } = sampler.finish();
+    const { history, gasSamples, gaps, total, chartBucketSeconds, sampled } = sampler.finish(fromMs,toMs);
     return NextResponse.json({
-      history, gasSamples:gasSamples.filter(p=>Date.parse(p.measuredAt)>=fromMs && Date.parse(p.measuredAt)<=toMs), total, from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(),
+      history, gaps, gasSamples:gasSamples.filter(p=>Date.parse(p.measuredAt)>=fromMs && Date.parse(p.measuredAt)<=toMs), total, from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(),
       sampledEverySeconds: LOG_INTERVAL_MS / 1000, chartBucketSeconds, sampled,
       retentionDays: 7
     }, { headers: HEADERS });
