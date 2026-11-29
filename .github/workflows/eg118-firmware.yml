@@ -5,11 +5,13 @@ on:
     paths:
       - 'firmware/eg118_field_v1_0_0/**'
       - 'firmware/eg118_field_v1_1_0/**'
+      - 'firmware/jraiot_v1_1_1/**'
       - '.github/workflows/eg118-firmware.yml'
   pull_request:
     paths:
       - 'firmware/eg118_field_v1_0_0/**'
       - 'firmware/eg118_field_v1_1_0/**'
+      - 'firmware/jraiot_v1_1_1/**'
       - '.github/workflows/eg118-firmware.yml'
 jobs:
   arduino-esp32s3:
@@ -37,3 +39,9 @@ jobs:
           sed -i 's/#define ADI_AUTO_SAMPLE_ALWAYS 0/#define ADI_AUTO_SAMPLE_ALWAYS 1/' firmware/eg118_field_v1_1_0/config.h
           arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/eg118_field_v1_1_0
           arduino-cli compile --fqbn esp32:esp32:esp32 firmware/eg118_field_v1_1_0
+      - name: Compile JRAIoT remote candidate
+        run: |
+          cp firmware/jraiot_v1_1_1/config.example.h firmware/jraiot_v1_1_1/config.h
+          sed -i 's/#define ADI_AUTO_SAMPLE 0/#define ADI_AUTO_SAMPLE 1/;s/#define ADI_AUTO_SAMPLE_ALWAYS 0/#define ADI_AUTO_SAMPLE_ALWAYS 1/;s/#define JRAIOT_REMOTE_ENABLED 0/#define JRAIOT_REMOTE_ENABLED 1/' firmware/jraiot_v1_1_1/config.h
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/jraiot_v1_1_1
+          arduino-cli compile --fqbn esp32:esp32:esp32 firmware/jraiot_v1_1_1
