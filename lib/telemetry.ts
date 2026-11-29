@@ -11,7 +11,7 @@ export type SensorDiagnostics = {
 };
 
 export const gasSamplingStates = ["standby","warming_up","sampling","resting","recovering","fault"] as const;
-export type GasSample = { co: number; h2: number; voc: number; sampleCount: number; measuredAt: string };
+export type GasSample = { co: number; h2: number; voc: number; sampleCount: number; measuredAt: string; gasModuleC?: number };
 export type GasSampling = {
   mode: "auto"; state: typeof gasSamplingStates[number]; powerOn: boolean;
   combustionActive: boolean | null; cycleIntervalSec: number; samplingDurationSec: number;
@@ -24,7 +24,10 @@ const stamp = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d\d
 export function parseGasSample(value: unknown): GasSample | null {
   if (!object(value) || !stamp(value.measuredAt) || !uint(value.sampleCount,600) || value.sampleCount === 0 ||
     !["co","h2","voc"].every(k => typeof value[k] === "number" && Number.isFinite(value[k]) && (value[k] as number)>=0 && (value[k] as number)<=100000)) return null;
-  return {co:value.co as number,h2:value.h2 as number,voc:value.voc as number,sampleCount:value.sampleCount as number,measuredAt:new Date(value.measuredAt).toISOString()};
+  const temp=value.gasModuleC;
+  // Optional independent channel: bad temperature must not discard valid gas results.
+  const temperatureValid=typeof temp==="number"&&Number.isFinite(temp)&&temp>=-50&&temp<=150;
+  return {co:value.co as number,h2:value.h2 as number,voc:value.voc as number,sampleCount:value.sampleCount as number,measuredAt:new Date(value.measuredAt).toISOString(),...(temperatureValid?{gasModuleC:temp}:{})};
 }
 function parseGasSampling(v: unknown, receivedMs: number): GasSampling | null {
   if (!object(v) || v.mode !== "auto" || !gasSamplingStates.includes(v.state as GasSampling["state"]) ||

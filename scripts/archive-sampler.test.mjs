@@ -183,3 +183,20 @@ test("chart gap mask inserts null and preserves other channels without changing 
   assert.equal(masked[1].furnaceTrend,null);assert.equal(typeof masked[1].stackTrend,"number");
   assert.equal(JSON.stringify(rows),before);assert.equal(chartGapBands(gaps,["furnaceTrend"],[base,end]).length,1);
 });
+
+test("optional completed module temperature mean stays separate from live readings",async()=>{
+  const src=readFileSync(new URL("../lib/telemetry.ts",import.meta.url),"utf8");
+  const js=ts.transpileModule(src,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+  const {parseTelemetry,completedGasSample}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+  const measuredAt=new Date(Date.now()-60000).toISOString();
+  const sample={co:1,h2:2,voc:3,sampleCount:20,measuredAt};
+  const packet={deviceId:"A",gasModuleC:90,gasSampling:{mode:"auto",state:"resting",powerOn:false,combustionActive:false,cycleIntervalSec:600,samplingDurationSec:60,warmupElapsedSec:0,retryCount:0,lastSample:sample,nextSampleAt:null}};
+  assert.equal(completedGasSample(parseTelemetry(packet)).gasModuleC,undefined);
+  const updated=parseTelemetry({...packet,gasSampling:{...packet.gasSampling,lastSample:{...sample,gasModuleC:43.25}}});
+  assert.equal(updated.gasModuleC,null);
+  assert.equal(completedGasSample(updated).gasModuleC,43.25);
+  assert.equal(completedGasSample(updated).measuredAt,measuredAt);
+  const invalid=parseTelemetry({...packet,gasSampling:{...packet.gasSampling,lastSample:{...sample,gasModuleC:999}}});
+  assert.equal(completedGasSample(invalid).co,1);
+  assert.equal(completedGasSample(invalid).gasModuleC,undefined);
+});

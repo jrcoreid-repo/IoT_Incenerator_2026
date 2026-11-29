@@ -392,6 +392,14 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
     assert.equal(gasResponse.lastGasTemperature.valueC,42);
     assert.equal(gasResponse.lastGasTemperature.receivedAt,tempAt);
     assert.equal((await postGas({...autoPacket,gasSampling:{...autoPacket.gasSampling,powerOn:true}})).status,400);
+    const newMeasuredAt=new Date(Date.now()-1000).toISOString();
+    const averaged={...autoPacket,gasSampling:{...autoPacket.gasSampling,lastSample:{...autoPacket.gasSampling.lastSample,measuredAt:newMeasuredAt,gasModuleC:43.25}}};
+    assert.equal((await postGas(averaged)).status,201);
+    gasResponse=await readGas();
+    assert.equal(gasResponse.latest.gasModuleC,null);
+    assert.equal(gasResponse.lastGasSample.gasModuleC,43.25);
+    assert.equal(gasResponse.lastGasSample.measuredAt,newMeasuredAt);
+
 
     assert.equal((await request("/api/users", { headers: { cookie: operatorCookie } })).status, 403);
     assert.equal((await jsonRequest("/api/users", "POST", { username: "backdoor", password: "NoAccess123456!" }, operatorCookie)).status, 403);

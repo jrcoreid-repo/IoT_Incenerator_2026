@@ -160,9 +160,11 @@ export default function IncineratorVisual({ latest, fresh, riskIndex, riskPaused
 }) {
   const gasHealth = sensorHealth("zeh", latest, fresh);
   const liveTemperature=fresh&&!connectionIssue?observedGasTemperature(latest):null;
-  const temperature=liveTemperature??lastGasTemperature;
+  const averagedTemperature=latest?.gasSampling&&typeof lastGasSample?.gasModuleC==="number"?{valueC:lastGasSample.gasModuleC,receivedAt:lastGasSample.measuredAt}:null;
+  const temperature=averagedTemperature??liveTemperature??lastGasTemperature;
+  const temperatureIsLive=!!liveTemperature&&!averagedTemperature;
   const temperatureTime=temperature?new Date(temperature.receivedAt).toLocaleString("id-ID",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Jakarta"})+" WIB":null;
-  const tempStatus=!temperature?"Belum ada pembacaan":liveTemperature?"Pembacaan terbaru":!fresh||connectionIssue?"Data terakhir · koneksi terganggu":"Data terakhir · menunggu pembacaan baru";
+  const tempStatus=!temperature?"Belum ada pembacaan":averagedTemperature?(!fresh||connectionIssue?"Rata-rata 60 detik · koneksi terganggu":"Rata-rata pengukuran 60 detik"):temperatureIsLive?"Pembacaan terbaru (sesaat)":!fresh||connectionIssue?"Data terakhir · koneksi terganggu":"Pembacaan terakhir (sesaat)";
   const measured = (key: ValueKey) => key === "co" || key === "h2" || key === "voc"
     ? (latest?.gasSampling || !fresh ? lastGasSample?.[key] : gasReading(latest,key) ?? lastGasSample?.[key]) : !fresh ? null : latest?.[key];
   // Default to an existing asset so an absent PNG cannot leave a broken-image icon.
@@ -244,12 +246,12 @@ export default function IncineratorVisual({ latest, fresh, riskIndex, riskPaused
         <div className="inc-gas-device-temperature" aria-label="Suhu pada sensor gas">
           <div className="inc-gas-device-temperature-label"><Thermometer size={15} aria-hidden="true"/><span>SUHU SENSOR GAS</span></div>
           <div className="inc-gas-device-temperature-value">{readable(temperature?.valueC, 1)}<small>°C</small></div>
-          <div className="inc-gas-temp-meta">{temperatureTime&&<time dateTime={temperature?.receivedAt}>Diterima {temperatureTime}</time>}<span className={liveTemperature?"temp-live":"temp-retained"}>{tempStatus}</span></div>
+          <div className="inc-gas-temp-meta">{temperatureTime&&<time dateTime={temperature?.receivedAt}>{averagedTemperature?"Terukur":"Diterima"} {temperatureTime}</time>}<span className={temperatureIsLive?"temp-live":"temp-retained"}>{tempStatus}</span></div>
         </div>
       </Panel>
     </div>
     {mobileArtworkReady && <IncineratorMobile lastGasSample={lastGasSample} latest={latest} fresh={fresh} riskIndex={riskIndex} riskPaused={riskPaused} connectionIssue={connectionIssue}/>}
-    {mobileArtworkReady&&<div className="inc-mobile-temp-summary"><div><Thermometer size={15}/><span>SUHU SENSOR GAS</span></div><strong>{readable(temperature?.valueC,1)} <small>°C</small></strong><div className="inc-gas-temp-meta">{temperatureTime&&<time dateTime={temperature?.receivedAt}>Diterima {temperatureTime}</time>}<span className={liveTemperature?"temp-live":"temp-retained"}>{tempStatus}</span></div></div>}
+    {mobileArtworkReady&&<div className="inc-mobile-temp-summary"><div><Thermometer size={15}/><span>SUHU SENSOR GAS</span></div><strong>{readable(temperature?.valueC,1)} <small>°C</small></strong><div className="inc-gas-temp-meta">{temperatureTime&&<time dateTime={temperature?.receivedAt}>{averagedTemperature?"Terukur":"Diterima"} {temperatureTime}</time>}<span className={temperatureIsLive?"temp-live":"temp-retained"}>{tempStatus}</span></div></div>}
     <p className="inc-visual-note">Angka gas terakhir bukan jaminan kondisi gas saat ini. Indeks furan bukan hasil pengukuran langsung.</p>
   </section>;
 }

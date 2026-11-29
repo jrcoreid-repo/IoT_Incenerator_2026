@@ -125,8 +125,10 @@ uint32_t stateAt=0, powerAt=0, cycleAt=0, coolAt=0, clearAt=0, readyElapsed=0;
 uint32_t rawZeroFrames=0, recoveryTotal=0, sampleCount=0, failedCycles=0;
 uint8_t retries=0;
 uint32_t sums[3]={}, maxima[3]={}, minima[3]={};
+double moduleTempSum=0;
+uint32_t moduleTempCount=0;
 uint8_t lastRaw[8]={};
-struct GasResult { bool valid=false; double co=0,h2=0,voc=0; uint32_t count=0; time_t measuredAt=0; } lastSample;
+struct GasResult { bool valid=false; double co=0,h2=0,voc=0,moduleTempMean=NAN; uint32_t count=0; time_t measuredAt=0; } lastSample;
 bool forceSend=false;
 const char* stateName() {
   switch(gasState) {
@@ -158,7 +160,7 @@ void enterGasState(GasState next,uint32_t now) {
   gasState=next;stateAt=now;
 }
 void clearSamples() {
-  sampleCount=0;
+  sampleCount=0;moduleTempSum=0;moduleTempCount=0;
   for(int i=0;i<3;i++){sums[i]=maxima[i]=0;minima[i]=65535;}
 }
 void startCycle(uint32_t now) {
@@ -190,6 +192,7 @@ void updateCombustion(uint32_t now) {
 void accumulateGas() {
   const uint16_t values[]={coPPM,h2PPM,vocPPM};
   for(int i=0;i<3;i++){sums[i]+=values[i];if(values[i]>maxima[i])maxima[i]=values[i];if(values[i]<minima[i])minima[i]=values[i];}
+  if(isfinite(gasModuleC)&&gasModuleC>=-50&&gasModuleC<=150){moduleTempSum+=gasModuleC;moduleTempCount++;}
   sampleCount++;
 }
 bool completeSample() {
@@ -197,6 +200,8 @@ bool completeSample() {
   if(sampleCount<MIN_SAMPLES || utc<1700000000) return false;
   lastSample.valid=true;lastSample.count=sampleCount;lastSample.measuredAt=utc;
   lastSample.co=double(sums[0])/sampleCount;lastSample.h2=double(sums[1])/sampleCount;lastSample.voc=double(sums[2])/sampleCount;
+  // Same complete 60s window and frames as the gas averages; omit if any temperature is invalid.
+  lastSample.moduleTempMean=moduleTempCount==sampleCount?moduleTempSum/sampleCount:NAN;
   forceSend=true;return true;
 }
 void updateGasController(uint32_t now) {
@@ -404,6 +409,7 @@ String gasSamplingJSON() {
   s+=",\"lastSample\":";
   if(lastSample.valid){
     s+="{\"co\":"+String(lastSample.co,2)+",\"h2\":"+String(lastSample.h2,2)+",\"voc\":"+String(lastSample.voc,2);
+    if(isfinite(lastSample.moduleTempMean))s+=",\"gasModuleC\":"+String(lastSample.moduleTempMean,2);
     s+=",\"sampleCount\":"+String(lastSample.count)+",\"measuredAt\":"+isoUTC(lastSample.measuredAt)+"}";
   }else s+="null";
   s+=",\"nextSampleAt\":";
