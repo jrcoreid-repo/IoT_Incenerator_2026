@@ -69,13 +69,15 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
       if (cmd === "EVAL" && parts[1].includes("ZREMRANGEBYSCORE")) {
         // Test double reproduces the atomic 10-second sampling + 7-day prune
         // described by the actual Lua script, without a real Upstash account.
-        assert.equal(Number(parts[2]), 4, "Telemetry ingest uses four Redis keys");
+        assert.equal(Number(parts[2]), 5, "Telemetry ingest uses five Redis keys");
         const args = parts.slice(3 + Number(parts[2]));
         const now = Number(args[0]);
         const serialized = args[1];
         const liveLimit = Number(args[2]);
         const interval = Number(args[3]);
         const retention = Number(args[5]);
+        const temp=args[7];
+        if(temp){const key=parts[7],previous=strings.get(key);if(!previous||JSON.parse(previous).receivedAt<JSON.parse(temp).receivedAt)strings.set(key,temp);}
         const gas = args[6];
         if (gas) {
           const key = parts[6];
@@ -367,6 +369,18 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
     assert.equal(gasResponse.latest.gasSampling.state,"resting");
     assert.equal(gasResponse.lastGasSample.co,88);
     assert.equal(gasResponse.lastGasSample.measuredAt,measuredAt);
+    const validSensors={cwt:{online:true,errors:0},ebyte:{online:true,ch4Connected:true,ch5Connected:true,errors:0},zeh100:{online:true,dataValid:true,warmupLike:false,flags:0,errors:0}};
+    const activePacket={...autoPacket,gasModuleC:42,sensors:validSensors,gasSampling:{...autoPacket.gasSampling,state:"sampling",powerOn:true}};
+    assert.equal((await postGas(activePacket)).status,201);
+    gasResponse=await readGas();
+    assert.equal(gasResponse.lastGasTemperature.valueC,42);
+    const tempAt=gasResponse.lastGasTemperature.receivedAt;
+    assert.equal(tempAt,gasResponse.latest.receivedAt);
+    assert.equal((await postGas({...autoPacket,gasModuleC:99,sensors:validSensors})).status,201);
+    gasResponse=await readGas();
+    assert.equal(gasResponse.latest.gasModuleC,null);
+    assert.equal(gasResponse.lastGasTemperature.valueC,42);
+    assert.equal(gasResponse.lastGasTemperature.receivedAt,tempAt);
     // The cache must survive even when the last sample is no longer in the live window.
     liveReadings.length=0;
     assert.equal((await postGas({...autoPacket,gasSampling:{...autoPacket.gasSampling,state:"standby",combustionActive:false,lastSample:null}})).status,201);
@@ -375,6 +389,8 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
     assert.equal(gasResponse.latest.co,null);
     assert.equal(gasResponse.lastGasSample.measuredAt,measuredAt);
     assert.equal(gasResponse.lastGasSample.co,88);
+    assert.equal(gasResponse.lastGasTemperature.valueC,42);
+    assert.equal(gasResponse.lastGasTemperature.receivedAt,tempAt);
     assert.equal((await postGas({...autoPacket,gasSampling:{...autoPacket.gasSampling,powerOn:true}})).status,400);
 
     assert.equal((await request("/api/users", { headers: { cookie: operatorCookie } })).status, 403);

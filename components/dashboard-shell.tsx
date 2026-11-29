@@ -9,7 +9,7 @@ import VisionMonitor from "@/components/vision-monitor";
 import { TelemetryTrendChart } from "@/components/telemetry-trend-chart";
 import { ArchiveCoverage, type PlotGap } from "@/lib/archive-chart-sampler";
 import { buildTrendPlot, buildGasHistoryPlot } from "@/lib/history-plot";
-import type { GasSample, GasHistoryPoint, Telemetry, TelemetryResponse, SensorKey } from "@/lib/telemetry";
+import type { GasSample, GasTemperatureSample, GasHistoryPoint, Telemetry, TelemetryResponse, SensorKey } from "@/lib/telemetry";
 import { DEFAULT_THRESHOLDS, evaluateLoT, gasReading, gasHealth, gasSamplingLabel, type Thresholds, type RuleEvent } from "@/lib/logic-tree";
 import { explainReadings } from "@/lib/lot-insights";
 
@@ -169,6 +169,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
   const [tab, setTab] = useState<TabId>("beranda");
   const [latest, setLatest] = useState<Telemetry | null>(null);
   const [lastGasSample,setLastGasSample]=useState<GasSample|null>(null);
+  const [lastGasTemperature,setLastGasTemperature]=useState<GasTemperatureSample|null>(null);
   const [archiveGasSamples,setArchiveGasSamples]=useState<GasHistoryPoint[]>([]);
   const [archiveGaps,setArchiveGaps]=useState<PlotGap[]>([]);
   const [archiveDomain,setArchiveDomain]=useState<[number,number]|null>(null);
@@ -269,6 +270,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
         if (!active) return;
         setLatest(data.latest ?? null);
         setLastGasSample(data.lastGasSample ?? null);
+        setLastGasTemperature(data.lastGasTemperature ?? null);
         setHistory(Array.isArray(data.history) ? data.history : []);
         setStorageReady(data.storageReady);
         setApiError("");
@@ -522,7 +524,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
                 <div className={"hero-time hero-connection "+(fresh&&!webIssue?"is-connected":offline||webIssue?"is-disconnected":"is-waiting")}><div className="hero-connection-state"><Wifi size={16}/><b>{webIssue?"KONEKSI WEB TERGANGGU":fresh?"ALAT TERHUBUNG":offline?"ALAT TIDAK TERHUBUNG":"MENUNGGU KONEKSI ALAT"}</b></div><small>Komunikasi terakhir dengan server</small><time dateTime={latest?.receivedAt}>{formatClock(latest?.receivedAt)}</time><small>Berbeda dari waktu pengukuran gas.</small></div>
               </div>
             </section>
-            <IncineratorVisual lastGasSample={lastGasSample} latest={latest} fresh={fresh} riskIndex={lot.furanIndex} riskPaused={furanPaused} connectionIssue={webIssue} />
+            <IncineratorVisual lastGasTemperature={lastGasTemperature} lastGasSample={lastGasSample} latest={latest} fresh={fresh} riskIndex={lot.furanIndex} riskPaused={furanPaused} connectionIssue={webIssue} />
             <section className="panel full-span lot-overview" aria-label="Penjelasan sederhana keadaan alat">
               <div className="lot-overview-copy">
                 <p className="section-kicker">JrAI Model · ARTI PEMBACAAN SEKARANG</p>

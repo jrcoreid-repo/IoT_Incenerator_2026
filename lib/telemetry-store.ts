@@ -1,5 +1,5 @@
-import type { GasSample, Telemetry, TelemetryResponse } from "./telemetry";
-import { completedGasSample, parseGasSample, isTelemetry } from "./telemetry";
+import type { GasSample, GasTemperatureSample, Telemetry, TelemetryResponse } from "./telemetry";
+import { completedGasSample, parseGasSample, isTelemetry, observedGasTemperature, parseGasTemperatureSample } from "./telemetry";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -18,6 +18,8 @@ const LAST_ARCHIVED = "adi:telemetry:last-archived-ms:v1";
 const LIVE_LIMIT = 120;
 const GAS_LAST = "adi:telemetry:last-gas:v1:";
 const lastGasLocal = new Map<string,GasSample>();
+const GAS_TEMP_LAST = "adi:telemetry:last-gas-temp:v1:";
+const lastGasTempLocal = new Map<string,GasTemperatureSample>();
 const PAGE_SIZE = 1000;
 
 // Lua performs all writes atomically: each incoming reading updates live;
@@ -30,6 +32,12 @@ if ARGV[7] ~= '' then
   local old = redis.call('GET', KEYS[4])
   if not old or cjson.decode(old).measuredAt < cjson.decode(ARGV[7]).measuredAt then
     redis.call('SET', KEYS[4], ARGV[7], 'EX', tonumber(ARGV[5]))
+  end
+end
+if ARGV[8] ~= '' then
+  local old = redis.call('GET', KEYS[5])
+  if not old or cjson.decode(old).receivedAt < cjson.decode(ARGV[8]).receivedAt then
+    redis.call('SET', KEYS[5], ARGV[8], 'EX', tonumber(ARGV[5]))
   end
 end
 local now = tonumber(ARGV[1])
@@ -105,10 +113,11 @@ export async function appendTelemetry(data: Telemetry) {
   const now = Date.parse(data.receivedAt);
   if (!Number.isFinite(now)) throw new Error("Timestamp telemetry tidak valid.");
   const gasSample=completedGasSample(data);
+  const gasTemp=observedGasTemperature(data);
   if (hasRedisStorage()) {
     await redisCommand([
-      "EVAL", INGEST_SCRIPT, 4, LIVE_HISTORY, ARCHIVE, LAST_ARCHIVED, GAS_LAST+data.deviceId,
-      now, JSON.stringify(data), LIVE_LIMIT, LOG_INTERVAL_MS, RETENTION_SECONDS, RETENTION_MS, gasSample?JSON.stringify(gasSample):""
+      "EVAL", INGEST_SCRIPT, 5, LIVE_HISTORY, ARCHIVE, LAST_ARCHIVED, GAS_LAST+data.deviceId, GAS_TEMP_LAST+data.deviceId,
+      now, JSON.stringify(data), LIVE_LIMIT, LOG_INTERVAL_MS, RETENTION_SECONDS, RETENTION_MS, gasSample?JSON.stringify(gasSample):"", gasTemp?JSON.stringify(gasTemp):""
     ]);
     return;
   }
@@ -116,6 +125,8 @@ export async function appendTelemetry(data: Telemetry) {
   await runLocalExclusive(async () => {
     const old=lastGasLocal.get(data.deviceId);
     if(gasSample && (!old || gasSample.measuredAt>old.measuredAt)) lastGasLocal.set(data.deviceId,gasSample);
+    const oldTemp=lastGasTempLocal.get(data.deviceId);
+    if(gasTemp&&(!oldTemp||gasTemp.receivedAt>oldTemp.receivedAt))lastGasTempLocal.set(data.deviceId,gasTemp);
     liveLocal = [...liveLocal.slice(-(LIVE_LIMIT - 1)), data];
     const archive = await loadLocalArchive();
     if (now - lastArchivedLocal < LOG_INTERVAL_MS && now >= lastArchivedLocal) return;
@@ -138,13 +149,20 @@ export async function readTelemetry(): Promise<TelemetryResponse> {
     try { if(typeof cached==="string") lastGasSample=parseGasSample(JSON.parse(cached)); } catch {}
     const fallback=history.slice().reverse().filter(p=>p.deviceId===latest?.deviceId).map(completedGasSample).find(Boolean) ?? null;
     if(fallback && (!lastGasSample || fallback.measuredAt>lastGasSample.measuredAt)) lastGasSample=fallback;
-    return {latest,history,storageReady:true,lastGasSample};
+    const tempCached=latest?await redisCommand(["GET",GAS_TEMP_LAST+latest.deviceId]):null;
+    let lastGasTemperature:GasTemperatureSample|null=null;
+    try {if(typeof tempCached==="string")lastGasTemperature=parseGasTemperatureSample(JSON.parse(tempCached));}catch{}
+    const tempFallback=history.slice().reverse().filter(p=>p.deviceId===latest?.deviceId).map(observedGasTemperature).find(Boolean)??null;
+    if(tempFallback&&(!lastGasTemperature||tempFallback.receivedAt>lastGasTemperature.receivedAt))lastGasTemperature=tempFallback;
+    if(lastGasTemperature&&Date.parse(lastGasTemperature.receivedAt)<Date.now()-RETENTION_MS)lastGasTemperature=null;
+    return {latest,history,storageReady:true,lastGasSample,lastGasTemperature};
   }
   if (process.env.NODE_ENV === "production") {
     return { latest: null, history: [], storageReady: false };
   }
   const latest=liveLocal.at(-1) ?? null;
-  return { latest, history: [...liveLocal], storageReady: true, lastGasSample: latest?lastGasLocal.get(latest.deviceId)??null:null };
+  const temp=latest?lastGasTempLocal.get(latest.deviceId)??null:null;
+  return { latest, history: [...liveLocal], storageReady: true, lastGasSample: latest?lastGasLocal.get(latest.deviceId)??null:null,lastGasTemperature:temp&&Date.parse(temp.receivedAt)>=Date.now()-RETENTION_MS?temp:null };
 }
 
 // A paged iterator avoids materializing a week of 60,480 rows in server memory.

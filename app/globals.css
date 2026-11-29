@@ -1780,3 +1780,18 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 .app-shell .vision-analysis-panel {border-top:4px solid #6b48bb;}
 .app-shell.telemetry-offline :is(.hero-temperature-mini,.hero-gas-mini,.sensor-card) {background:#fff0c8!important;border-color:#c99839!important;}
 .app-shell.telemetry-offline :is(.hero-temperature-mini,.hero-gas-mini,.sensor-card) :is(strong,.metric-value) {color:#77501b!important;}
+
+/* Module temperature is an independent observation, never the gas average timestamp. */
+.app-shell .inc-gas-device-temperature {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 5px;align-items:center;padding-top:5px;padding-bottom:2px;}
+.inc-gas-temp-meta {grid-column:1/-1;display:grid;gap:1px;min-width:0;color:#584671;font:500 10px/1.2 var(--font-ui);}
+.inc-gas-temp-meta time {font-variant-numeric:tabular-nums;}
+.inc-gas-temp-meta .temp-live {color:#126c48;font-weight:600;}
+.inc-gas-temp-meta .temp-retained {color:#875b16;font-weight:600;}
+.inc-fixed-emission .inc-gas-temp-meta {font-size:clamp(8px,.76vw,10px);}
+.inc-mobile-temp-summary {display:none;}
+@media(max-width:850px){
+  .inc-visual.inc-mobile-ready .inc-mobile-temp-summary {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;margin:6px 7px;padding:9px 11px;border:1px solid #b29bd5;border-radius:10px;background:linear-gradient(145deg,#fff,#eae1fa);color:#5b329b;}
+  .inc-mobile-temp-summary>div:first-child {display:flex;align-items:center;gap:5px;font:700 11px/1.2 var(--font-mono);}
+  .inc-mobile-temp-summary>strong {font:700 20px/1.2 var(--font-mono);}
+  .inc-mobile-temp-summary>strong small {font-size:10px;}
+}

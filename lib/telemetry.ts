@@ -49,11 +49,13 @@ export type Telemetry = SensorValues & {
   receivedAt: string; // Waktu penerimaan server, ISO UTC
 };
 
+export type GasTemperatureSample = { valueC: number; receivedAt: string };
 export type TelemetryResponse = {
   latest: Telemetry | null;
   history: Telemetry[];
   storageReady: boolean;
   lastGasSample?: GasSample | null;
+  lastGasTemperature?: GasTemperatureSample | null;
 };
 
 const ranges: Record<SensorKey, [number, number]> = {
@@ -151,4 +153,19 @@ export function completedGasSample(data: Telemetry | null): GasSample | null {
   const z=data.sensors?.zeh100;
   if (z && (!z.online || !z.dataValid || z.warmupLike)) return null;
   return parseGasSample({co:data.co,h2:data.h2,voc:data.voc,sampleCount:1,measuredAt:data.receivedAt});
+}
+
+/** Independent instantaneous module temperature; not a completed gas average.
+ * Timestamp is server receipt, since firmware provides no separate acquisition time. */
+export function parseGasTemperatureSample(value: unknown): GasTemperatureSample|null {
+  if(!object(value)||!stamp(value.receivedAt)||typeof value.valueC!=="number"||
+    !Number.isFinite(value.valueC)||value.valueC < -50||value.valueC > 150)return null;
+  return {valueC:value.valueC,receivedAt:new Date(value.receivedAt).toISOString()};
+}
+export function observedGasTemperature(data:Telemetry|null):GasTemperatureSample|null {
+  if(!data)return null;
+  const z=data.sensors?.zeh100;
+  if(!z||!z.online||!z.dataValid||z.warmupLike)return null;
+  if(data.gasSampling&&(data.gasSampling.state!=="sampling"||!data.gasSampling.powerOn))return null;
+  return parseGasTemperatureSample({valueC:data.gasModuleC,receivedAt:data.receivedAt});
 }
