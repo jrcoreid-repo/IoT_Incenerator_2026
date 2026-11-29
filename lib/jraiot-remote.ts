@@ -6,7 +6,7 @@ export const idPattern=/^[a-f0-9]{32}$/;
 export function remoteConfig(){
   const device=process.env.JRAIOT_REMOTE_DEVICE_ID;
   const key=process.env.JRAIOT_REMOTE_KEY;
-  return process.env.JRAIOT_REMOTE_ENABLED==="1" && device && /^[A-Za-z0-9_-]{1,48}$/.test(device) && key && key.length>=32 && key!==process.env.TELEMETRY_INGEST_KEY ? {device,key}:null;
+  return process.env.JRAIOT_REMOTE_ENABLED==="1" && device && /^[A-Za-z0-9_-]{1,48}$/.test(device) && key && key.length>=32 && key!=="PASTE_INDEPENDENT_REMOTE_KEY_HERE" && key!==process.env.TELEMETRY_INGEST_KEY ? {device,key}:null;
 }
 export function matches(a:string,b:string){return timingSafeEqual(createHash("sha256").update(a).digest(),createHash("sha256").update(b).digest());}
 export const keys=(device:string)=>({status:"adi:remote:status:"+device,pending:"adi:remote:pending:"+device,last:"adi:remote:last:"+device,audit:"adi:remote:audit:"+device});

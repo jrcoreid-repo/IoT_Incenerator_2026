@@ -51,6 +51,8 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
   const operatorNewPassword = "OperatorResetPassphrase2026!";
   const secret = "integration-session-secret-is-very-long-and-randomized-for-tests";
   const ingestKey = "integration-telemetry-ingest-token-long-enough";
+  const remoteKey = "integration-independent-remote-key-long-enough";
+  const remoteDevice = "JRAIoT-test";
 
   // Mock the small subset of Upstash REST commands used by this integration.
   const counters = new Map();
@@ -95,6 +97,21 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
           }
           result = 1;
         } else result = 0;
+      } else if (cmd === "EVAL" && parts[3]?.startsWith("adi:remote:status:")) {
+        const [statusKey,pendingKey,lastKey]=parts.slice(3,3+Number(parts[2]));
+        const args=parts.slice(3+Number(parts[2]));
+        if(Number(parts[2])===2){
+          strings.set(statusKey,args[0]);
+          const c=strings.get(pendingKey);strings.delete(pendingKey);
+          const command=c?JSON.parse(c):null;
+          result=command&&command.boot===args[1]&&command.expiry>Number(args[2])?c:"";
+        }else{
+          const s=JSON.parse(strings.get(statusKey)??"null");
+          const prior=JSON.parse(strings.get(lastKey)??"null");
+          if(!s||s.boot!==args[0]||Number(args[1])-s.seenAt>45000)result=0;
+          else if(strings.has(pendingKey)||(prior&&prior.expiry>Number(args[2])&&prior.boot===s.boot&&prior.id!==s.ack))result=-1;
+          else{strings.set(pendingKey,args[3]);strings.set(lastKey,args[3]);result=1;}
+        }
       } else if (cmd === "EVAL") {
         const key = parts[3];
         const seconds = Number(parts[4]);
@@ -168,6 +185,7 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
       ADMIN_PASSWORD: adminPassword,
       SESSION_SECRET: secret,
       TELEMETRY_INGEST_KEY: ingestKey,
+      JRAIOT_REMOTE_ENABLED:"1",JRAIOT_REMOTE_DEVICE_ID:remoteDevice,JRAIOT_REMOTE_KEY:remoteKey,
       UPSTASH_REDIS_REST_URL: "http://127.0.0.1:" + redisPort,
       UPSTASH_REDIS_REST_TOKEN: "integration-redis-secret"
     }
@@ -195,6 +213,8 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
     assert.equal((await request("/api/telemetry")).status, 401);
     assert.equal((await request("/api/users")).status, 403);
     assert.equal((await request("/api/thresholds")).status, 401);
+    assert.equal((await request("/api/jraiot/admin")).status,403);
+    assert.equal((await request("/api/jraiot/device",{method:"POST",headers:{Authorization:"Bearer "+ingestKey},body:"test"})).status,403);
     assert.equal((await jsonRequest("/api/users", "POST", { username: "intruder", password: "NoAccess123456!" })).status, 403);
 
     const loginPage = await request("/login");
@@ -260,6 +280,28 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
     assert.equal(adminBody.role, "admin");
     assert.equal(adminBody.redirectTo, "/admin");
     const adminCookie = findCookie(adminLogin);
+    // Remote path: separate credentials, boot-bound one-time command, acknowledgment.
+    const remoteBoot="a".repeat(32);
+    const remotePoll=(ack="-",result="none",boot=remoteBoot,device=remoteDevice)=>request("/api/jraiot/device",{method:"POST",headers:{Authorization:"Bearer "+remoteKey,"Content-Type":"text/plain"},body:[device,boot,ack,result,"auto","1","0"].join("|")});
+    const sendRemote=(action,password=adminPassword)=>jsonRequest("/api/jraiot/admin","POST",{action,password},adminCookie);
+    assert.equal((await sendRemote("on")).status,409);
+    assert.equal((await remotePoll("-","none",remoteBoot,"wrong-device")).status,400);
+    assert.equal((await remotePoll()).status,204);
+    assert.equal((await sendRemote("off")).status,409);
+    assert.equal((await sendRemote("on","wrong")).status,401);
+    assert.equal((await request("/api/jraiot/admin",{method:"POST",headers:{cookie:adminCookie,"Content-Type":"application/json","Sec-Fetch-Site":"cross-site"},body:JSON.stringify({action:"on",password:adminPassword})})).status,403);
+    const queued=await sendRemote("on");assert.equal(queued.status,200);
+    const {id:commandId}=await queued.json();
+    assert.equal((await sendRemote("auto")).status,409);
+    const cmd=await remotePoll();assert.equal(cmd.status,200);
+    assert.match(await cmd.text(),new RegExp("^"+commandId+"\\|"+remoteBoot+"\\|[0-9]+\\|on\\|300$"));
+    assert.equal((await remotePoll()).status,204);
+    assert.equal((await remotePoll(commandId,"applied")).status,204);
+    const remoteRead=await request("/api/jraiot/admin",{headers:{cookie:adminCookie}});
+    assert.equal(remoteRead.status,200);assert.equal((await remoteRead.json()).state.ack,commandId);
+    assert.equal((await sendRemote("auto")).status,200);
+    assert.equal((await remotePoll("-","none","b".repeat(32))).status,204);
+
     redirectTo(await request("/", { headers: { cookie: adminCookie } }), "/admin");
     redirectTo(await request("/login", { headers: { cookie: adminCookie } }), "/admin");
     redirectTo(await request("/dashboard", { headers: { cookie: adminCookie } }), "/admin");
@@ -331,6 +373,8 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
     const operatorBody = await operatorLogin.clone().json().catch(() => null);
     assert.equal(operatorBody?.redirectTo, "/dashboard");
     const operatorCookie = findCookie(operatorLogin);
+    assert.equal((await request("/api/jraiot/admin",{headers:{cookie:operatorCookie}})).status,403);
+    assert.equal((await jsonRequest("/api/jraiot/admin","POST",{action:"on",password:adminPassword},operatorCookie)).status,403);
     redirectTo(await request("/", { headers: { cookie: operatorCookie } }), "/dashboard");
     redirectTo(await request("/admin", { headers: { cookie: operatorCookie } }), "/dashboard");
     assert.equal((await request("/dashboard", { headers: { cookie: operatorCookie } })).status, 200);

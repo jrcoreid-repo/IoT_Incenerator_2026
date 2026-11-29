@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { currentSession } from "@/lib/current-session";
 import { trustedAuthRequest } from "@/lib/request-security";
-import { consumeLoginAttempt } from "@/lib/login-rate-limit";
+import { consumeLoginAttempt, clearAccountLoginAttempts } from "@/lib/login-rate-limit";
 import { redisCommand } from "@/lib/redis-command";
 import { remoteConfig,matches,keys,headers,readJson,issueScript,type Command,type Status } from "@/lib/jraiot-remote";
 export const runtime="nodejs";
@@ -31,6 +31,7 @@ export async function POST(request:Request){
     if(!allowed.allowed)return reply("Terlalu banyak percobaan.",429);
     const password=process.env.ADMIN_PASSWORD;
     if(!password||password.length<12||!matches(b.password,password))return reply("Kata sandi salah.",401);
+    await clearAccountLoginAttempts("remote:"+session.sub);
     const seconds=b.action==="auto"?0:b.action==="on"?300:b.action==="off"?60:10;
     const k=keys(cfg.device),state=await readJson<Status>(k.status),now=Date.now();
     if(!state||now-state.seenAt>45000)return reply("JRAIoT belum terhubung.",409);

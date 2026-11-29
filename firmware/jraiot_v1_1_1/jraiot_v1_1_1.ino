@@ -642,7 +642,7 @@ String buildTelemetryJSON() {
   s+=",\"h2\":"+(liveGas()?String(h2PPM):"null");
   s+=",\"voc\":"+(liveGas()?String(vocPPM):"null");
   s+=",\"smoke\":null";  // An alarm flag is not a numerical smoke reading.
-  s+=",\"gasModuleC\":"+(liveGas()?asJSONFloat(gasModuleC,0):"null");
+  s+=",\"gasModuleC\":"+(liveGas()&&gasModuleC>=-50&&gasModuleC<=150?asJSONFloat(gasModuleC,0):"null");
   s+=",\"sensors\":{\"cwt\":{\"online\":"+asJSONBool(cwt.online);
   s+=",\"errors\":"+String(cwt.err)+"}";
   s+=",\"ebyte\":{\"online\":"+asJSONBool(ebyte.online);
