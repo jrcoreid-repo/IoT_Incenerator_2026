@@ -718,6 +718,18 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
         {isAdmin && tab === "pengguna" && <section className="page-grid"><UserManagement owner={username} /></section>}
 
         {isAdmin && tab === "pengaturan" && <section className="page-grid">
+          <section className="panel full-span" aria-label="Pemeliharaan jarak jauh">
+            <div className="panel-heading"><div><p className="section-kicker">Khusus pengelola · Diagnostik</p><h2>Pemeliharaan EG118</h2></div><Cpu size={22}/></div>
+            <p className="muted">Panel ini hanya membaca keadaan terakhir yang dilaporkan alat. Kontrol DO1 dan pembaruan firmware jarak jauh belum tersedia pada firmware lapangan.</p>
+            <div className="device-table">
+              <div className="device-table-row"><strong>Identitas alat</strong><span>{latest?.deviceId??"—"}</span><span>{webIssue?"Koneksi web terganggu":fresh?"Terhubung":"Belum ada data terkini"}</span><span>{formatClock(latest?.receivedAt)}</span></div>
+              <div className="device-table-row"><strong>Daya sensor gas · DO1</strong><span>{latest?.gasSampling?(latest.gasSampling.powerOn?"Perintah ON":"Perintah OFF"):"Belum dilaporkan"}</span><span>{gasStateLabel}</span><span>Belum ada umpan balik tegangan fisik</span></div>
+              <div className="device-table-row"><strong>Siklus gas</strong><span>{latest?.gasSampling?latest.gasSampling.cycleIntervalSec/60+" menit (nominal)":"Mode berkala belum dilaporkan"}</span><span>{latest?.gasSampling?"Retry siklus: "+latest.gasSampling.retryCount:"—"}</span><span>{latest?.gasSampling?.nextSampleAt?"Jadwal daya ON berikutnya: "+formatClock(latest.gasSampling.nextSampleAt):"Jadwal belum tersedia"}</span></div>
+              <div className="device-table-row"><strong>Komunikasi sensor gas</strong><span>{latest?.sensors?.zeh100?"Total error: "+latest.sensors.zeh100.errors:"Belum dilaporkan"}</span><span>{latest?.sensors?.zeh100?.dataValid?"Data valid pada rekaman":"Data belum valid pada rekaman"}</span><span>{formatClock(lastGasSample?.measuredAt)}</span></div>
+              <div className="device-table-row"><strong>Kontrol manual &amp; OTA</strong><span>Belum diaktifkan</span><span>Memerlukan firmware dan validasi lokal</span><span>Tidak ada perintah yang dikirim</span></div>
+            </div>
+            <p className="data-origin-note">DO1 hanya mengendalikan suplai Winsen melalui COM–NC, bukan pembakaran. Perintah daya berbeda dari hasil pengukuran tegangan. Data gas berkala bukan pengganti pemantauan keselamatan kontinu.</p>
+          </section>
           <div className="panel full-span settings-panel"><div className="panel-heading"><div><p className="section-kicker">Khusus pengelola</p><h2>Ambang analisis proses</h2></div><Settings size={22} /></div>
             <p className="muted">Perubahan ambang disimpan di server dan berlaku untuk semua Operator. Batas ini hanya digunakan untuk pemantauan, bukan standar emisi resmi atau pengendali mesin.</p>
             <div className="settings-grid">{thresholdKeys.map(key => <label key={key}>{thresholdLabels[key]}
