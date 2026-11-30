@@ -15,3 +15,14 @@
 .console .drop{color:#d1e6bd}
 .console .hash{color:#c8e6a7}
 @media(max-width:760px){.brandHeader{gap:12px;align-items:center}.brandLogo{width:52px;border-radius:8px}.brandCopy .eyebrow{font-size:9px;letter-spacing:.08em}.header h1{font-size:clamp(23px,5.4vw,34px)}.subtitle{font-size:12px}}
+
+/* Industrial hazard marking; static, readable, and separate from live alarms. */
+.safetyBanner{max-width:1650px;margin:0 auto 20px;border:1px solid #b83a3a;border-radius:8px;overflow:hidden;background:#190b0b}
+.hazardStripe{height:9px;background:repeating-linear-gradient(135deg,#dc2626 0 19px,#090909 19px 38px)}
+.safetyBody{display:flex;align-items:center;gap:14px;padding:12px 16px;color:#fff}
+.safetyIcon{display:grid;place-items:center;flex:none;width:32px;height:32px;border:2px solid #ff6262;border-radius:50%;color:#ff7777;font:800 23px/1 ui-monospace,monospace}
+.safetyBody>div{flex:1;min-width:0}
+.safetyBody strong{display:block;color:#ff8585;font:800 13px/1.4 ui-monospace,monospace;letter-spacing:.09em}
+.safetyBody p{margin:4px 0 0;color:#f1d6d6;font-size:12px;line-height:1.55}
+.authorized{flex:none;color:#ffb0b0;border:1px solid #7f3030;border-radius:4px;padding:6px 9px;font:700 10px/1.4 ui-monospace,monospace;text-align:center}
+@media(max-width:760px){.safetyBanner{margin-bottom:16px}.safetyBody{padding:11px;gap:10px;align-items:flex-start;flex-wrap:wrap}.safetyBody>div{flex:1 1 calc(100% - 44px)}.safetyBody strong{font-size:11px}.authorized{margin-left:42px;font-size:9px}.hazardStripe{height:7px}}
