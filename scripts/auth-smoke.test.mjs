@@ -291,6 +291,11 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
     assert.equal((await sendRemote("on")).status,409);
     assert.equal((await remotePoll("-","none",remoteBoot,"wrong-device")).status,400);
     assert.equal((await remotePoll()).status,204);
+    const extendedPoll=await request("/api/jraiot/device",{method:"POST",headers:{Authorization:"Bearer "+remoteKey,"Content-Type":"text/plain"},body:[remoteDevice,remoteBoot,"-","none","auto","1","0","1.1.1","1234","-72","182","204","120000"].join("|")});
+    assert.equal(extendedPoll.status,204);
+    const metricsResponse=await request("/api/jraiot/admin",{headers:{cookie:adminCookie}});
+    const metrics=(await metricsResponse.json()).state.metrics;
+    assert.equal(metrics.httpMs,182);assert.equal(metrics.rssiDbm,-72);assert.equal(metrics.firmware,"1.1.1");
     assert.equal((await sendRemote("off")).status,409);
     assert.equal((await sendRemote("on","wrong")).status,401);
     assert.equal((await request("/api/jraiot/admin",{method:"POST",headers:{cookie:adminCookie,"Content-Type":"application/json","Sec-Fetch-Site":"cross-site"},body:JSON.stringify({action:"on",password:adminPassword})})).status,403);
