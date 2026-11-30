@@ -598,7 +598,7 @@ load();setInterval(load,2000);
 struct StationConfig { uint32_t magic; char ssid[33]; char password[64]; };
 constexpr uint32_t STATION_MAGIC=0x4a524157;
 StationConfig activeStation={},candidateStation={};
-bool trialQueued=false,trialActive=false;
+bool trialQueued=false,trialActive=false,trialConnecting=false;
 uint32_t trialAt=0,trialQueuedAt=0,trialGeneration=0,lastWifiSubmit=0;
 bool wifiSubmitSeen=false;
 char wifiNonce[33]={};
@@ -675,7 +675,7 @@ void handleWifiPost() {
   lastWifiSubmit=now;wifiSubmitSeen=true;
   String ssid=server.arg("ssid"),password=server.arg("password");
   if(ssid.length()<1||ssid.length()>32||password.length()<8||password.length()>63||
-     ssid.indexOf(char(0))>=0||password.indexOf(char(0))>=0){server.send(400,"text/plain","SSID/password tidak valid");return;}
+     strlen(ssid.c_str())!=ssid.length()||strlen(password.c_str())!=password.length()){server.send(400,"text/plain","SSID/password tidak valid");return;}
   StationConfig next={};next.magic=STATION_MAGIC;
   ssid.toCharArray(next.ssid,sizeof(next.ssid));password.toCharArray(next.password,sizeof(next.password));
   if(!validStation(next)){memset(&next,0,sizeof(next));server.send(400,"text/plain","Konfigurasi tidak valid");return;}
@@ -693,7 +693,7 @@ void connectStation() {
 void finishWifiTrial(bool verified) {
   bool saved=verified&&saveStation(candidateStation);
   portENTER_CRITICAL(&txMux);wifiTrialExpected[0]=0;wifiVerifiedGeneration=0;portEXIT_CRITICAL(&txMux);
-  trialActive=false;
+  trialActive=false;trialConnecting=false;
   if(saved){activeStation=candidateStation;wifiMessage="Berhasil: telemetry diterima dan konfigurasi baru disimpan";}
   else{
     wifiMessage=verified?"Gagal menyimpan konfigurasi; kembali ke jaringan sebelumnya":"Uji gagal atau timeout; kembali ke jaringan sebelumnya";
@@ -706,8 +706,14 @@ void finishWifiTrial(bool verified) {
 void maintainStation() {
   const uint32_t now=millis();
   if(trialQueued && elapsed(now,trialQueuedAt,750)){
-    trialQueued=false;trialActive=true;trialAt=now;
+    trialQueued=false;trialActive=true;trialConnecting=false;trialAt=now;
     WiFi.setAutoReconnect(false);WiFi.disconnect(false);
+    wifiMessage="Memutus jaringan lama sebelum uji";
+  }
+  // Do not mark a trial generation until the old STA association is gone,
+  // including when testing a new password for the same SSID.
+  if(trialActive && !trialConnecting && elapsed(now,trialAt,500) && WiFi.status()!=WL_CONNECTED){
+    trialConnecting=true;
     portENTER_CRITICAL(&txMux);
     if(++wifiTrialGeneration==0)++wifiTrialGeneration;
     trialGeneration=wifiTrialGeneration;wifiVerifiedGeneration=0;
@@ -718,7 +724,7 @@ void maintainStation() {
   }
   if(trialActive){
     uint32_t proof;portENTER_CRITICAL(&txMux);proof=wifiVerifiedGeneration;portEXIT_CRITICAL(&txMux);
-    if(proof==trialGeneration && WiFi.status()==WL_CONNECTED && WiFi.SSID()==candidateStation.ssid){finishWifiTrial(true);return;}
+    if(trialConnecting && proof==trialGeneration && WiFi.status()==WL_CONNECTED && WiFi.SSID()==candidateStation.ssid){finishWifiTrial(true);return;}
     if(elapsed(now,trialAt,90000)){finishWifiTrial(false);return;}
     return;
   }
