@@ -485,7 +485,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
         <div className="sidebar-footer">
           <div className="mini-status"><span className={fresh && !webIssue ? "status-dot" : "offline-dot"} /> {connectionLabel}</div>
           <div className="account-role-meta"><ShieldCheck size={15} /><span>{isAdmin ? "ADMIN" : "USER · OPERATOR"}<small>{username}</small></span></div>
-          {isAdmin && <a href="/admin/control-panel" className="primary-button sidebar-control-link"><Cpu size={17}/>Control Panel</a>}
+          {isAdmin && <a href="/admin/control-panel" className="primary-button sidebar-control-link"><Cpu size={17}/>Device Console</a>}
           <button className="logout-button" onClick={logout}><LogOut size={17} /> Keluar</button>
           {logoutError && <p className="logout-error" role="alert">{logoutError}</p>}
         </div>
@@ -730,9 +730,9 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
             </div>
             <p className="data-origin-note">DO1 hanya mengendalikan suplai Winsen melalui COM–NC, bukan pembakaran. Perintah daya berbeda dari hasil pengukuran tegangan. Data gas berkala bukan pengganti pemantauan keselamatan kontinu.</p>
           </section>
-          <section className="panel full-span settings-panel control-panel-shortcut" aria-label="JRAIoT Control Panel">
-            <div className="control-panel-shortcut-copy"><div className="panel-heading"><div><p className="section-kicker">Engineering · Admin</p><h2>JRAIoT Control Panel</h2></div></div><p className="muted">Kontrol I/O, konfirmasi perintah, diagnostik jaringan dan firmware.</p></div>
-            <a className="primary-button control-panel-shortcut-link" href="/admin/control-panel"><Cpu size={17} aria-hidden="true"/> Buka Control Panel</a>
+          <section className="panel full-span settings-panel control-panel-shortcut" aria-label="JRAIoT Device Console">
+            <div className="control-panel-shortcut-copy"><div className="panel-heading"><div><p className="section-kicker">Engineering · Admin</p><h2>JRAIoT Device Console</h2></div></div><p className="muted">Kontrol I/O, konfirmasi perintah, diagnostik jaringan dan firmware.</p></div>
+            <a className="primary-button control-panel-shortcut-link" href="/admin/control-panel"><Cpu size={17} aria-hidden="true"/> Buka Device Console</a>
           </section>
           <div className="panel full-span settings-panel"><div className="panel-heading"><div><p className="section-kicker">Khusus pengelola</p><h2>Ambang analisis proses</h2></div><Settings size={22} /></div>
             <p className="muted">Perubahan ambang disimpan di server dan berlaku untuk semua Operator. Batas ini hanya digunakan untuk pemantauan, bukan standar emisi resmi atau pengendali mesin.</p>
@@ -762,7 +762,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
           const Icon = item.icon;
           return <button key={item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}><Icon size={19} /><span>{item.id === "ai" ? "Analisis" : item.label}</span></button>;
         })}
-        {isAdmin&&<a href="/admin/control-panel" style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:4,fontSize:10}}><Cpu size={19}/>Control</a>}
+        {isAdmin&&<a href="/admin/control-panel" style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:4,fontSize:10}}><Cpu size={19}/>Console</a>}
         <button type="button" onClick={logout} aria-label="Keluar dari dashboard"><LogOut size={19} /><span>Keluar</span></button>
       </nav>
     </div>
