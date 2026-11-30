@@ -598,12 +598,7 @@ async function load(){try{
 const r=await fetch('/status',{cache:'no-store'});if(!r.ok)throw Error(r.status);
 const d=await r.json();el('net').textContent=d.wifi_sta_connected?'STA Online':'STA Offline / Diagnostik AP';
 el('system').textContent=d.uptime_s+' detik';
-el('iodetails').textContent=`DO1 load command: ${d.power_command_on?'ON':'OFF'}\
-DO2 coil command: ${f(d.io?.do2Coil)}\
-DI1 MCU logic: ${f(d.io?.di1Raw)}\
-AI1 ADC raw: ${f(d.io?.ai1Raw)}\
-AI1 ADC pin: ${f(d.io?.ai1MilliVolts,' mV')}\
-Terminal calibration pending`;
+el('iodetails').textContent=`DO1 load command: ${d.power_command_on?'ON':'OFF'}\nDO2 coil command: ${f(d.io?.do2Coil)}\nDI1 MCU logic: ${f(d.io?.di1Raw)}\nAI1 ADC raw: ${f(d.io?.ai1Raw)}\nAI1 ADC pin: ${f(d.io?.ai1MilliVolts,' mV')}\nTerminal calibration pending`;
 el('sysdetails').textContent=`Uptime ${d.uptime_s}s\nPolling ${d.polls}\nBoot reason ${d.boot_reason}\nFree heap ${d.free_heap} B\nWORK/WDI ${d.led_mode}`;
 el('cwt').textContent=status(d.cwt.online);
 el('cwtdetails').textContent=`Suhu lingkungan: ${f(d.cwt.temperature_c,' °C')}\nKelembapan: ${f(d.cwt.humidity_rh,' %RH')}\nOK: ${d.cwt.ok} | Error: ${d.cwt.errors}`;
