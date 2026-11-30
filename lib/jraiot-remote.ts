@@ -10,7 +10,7 @@ export function remoteConfig(){
 }
 export function matches(a:string,b:string){return timingSafeEqual(createHash("sha256").update(a).digest(),createHash("sha256").update(b).digest());}
 export const keys=(device:string)=>({status:"adi:remote:status:"+device,pending:"adi:remote:pending:"+device,last:"adi:remote:last:"+device,audit:"adi:remote:audit:"+device});
-export type Status={boot:string;ack:string;result:string;mode:string;power:boolean;offAllowed:boolean;seenAt:number;ackAt?:number;deliveredId?:string;deliveredAt?:number;pollIntervalMs?:number;metrics?:{firmware:string;uptimeSec:number;rssiDbm:number;httpMs:number|null;httpCode:number|null;heapBytes:number}};
+export type Status={boot:string;ack:string;result:string;mode:string;power:boolean;offAllowed:boolean;seenAt:number;ackAt?:number;deliveredId?:string;deliveredAt?:number;pollIntervalMs?:number;io?:{do2Coil:boolean|null;di1Raw:0|1|null;ai1Raw:number|null;ai1MilliVolts:number|null};metrics?:{firmware:string;uptimeSec:number;rssiDbm:number;httpMs:number|null;httpCode:number|null;heapBytes:number}};
 export type Command={id:string;boot:string;expiry:number;action:string;seconds:number;issuedAt:number;actor:string};
 export async function readJson<T>(key:string):Promise<T|null>{const raw=await redisCommand(["GET",key]);return typeof raw==="string"?JSON.parse(raw) as T:null;}
 export const issueScript=`

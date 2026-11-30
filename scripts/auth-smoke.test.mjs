@@ -296,6 +296,12 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
     const metricsResponse=await request("/api/jraiot/admin",{headers:{cookie:adminCookie}});
     const metrics=(await metricsResponse.json()).state.metrics;
     assert.equal(metrics.httpMs,182);assert.equal(metrics.rssiDbm,-72);assert.equal(metrics.firmware,"1.1.1");
+    const ioPoll=async(values)=>request("/api/jraiot/device",{method:"POST",headers:{Authorization:"Bearer "+remoteKey,"Content-Type":"text/plain"},body:[remoteDevice,remoteBoot,"-","none","auto","1","0","1.1.1","1234","-72","182","204","120000",...values].join("|")});
+    assert.equal((await ioPoll(["0","1","1234","900"])).status,204);
+    const ioRead=await request("/api/jraiot/admin",{headers:{cookie:adminCookie}});
+    assert.deepEqual((await ioRead.json()).state.io,{do2Coil:false,di1Raw:1,ai1Raw:1234,ai1MilliVolts:900});
+    assert.equal((await ioPoll(["0","0","4096","900"])).status,400);
+    assert.equal((await ioPoll(["-","-","-","-"])).status,204);
     assert.equal((await sendRemote("off")).status,409);
     assert.equal((await sendRemote("on","wrong")).status,401);
     assert.equal((await request("/api/jraiot/admin",{method:"POST",headers:{cookie:adminCookie,"Content-Type":"application/json","Sec-Fetch-Site":"cross-site"},body:JSON.stringify({action:"on",password:adminPassword})})).status,403);

@@ -53,7 +53,7 @@ const size_t TELEMETRY_PACKET_CAPACITY = 2048;
 #error Fixed research schedule requires local commissioning of independent continuous gas monitoring
 #endif
 struct RemoteCommand { char id[33]; char action[12]; unsigned long expiry; unsigned int seconds; };
-struct RemoteStatus { char ack[33]; char result[16]; char mode[12]; bool power; };
+struct RemoteStatus { char ack[33]; char result[16]; char mode[12]; bool power; int8_t do2Coil=-1,di1Raw=-1; int ai1Raw=-1,ai1MilliVolts=-1; };
 QueueHandle_t remoteQueue=nullptr;
 portMUX_TYPE remoteMux=portMUX_INITIALIZER_UNLOCKED;
 RemoteStatus remoteStatus={{0},"none","auto",true};
@@ -149,6 +149,21 @@ esp_reset_reason_t bootReason;
 #endif
 constexpr int RELAY_DATA=4, RELAY_CLK=15, RELAY_LATCH=2;
 constexpr uint8_t DO1_MASK=1u<<1; // SN74HC595 Q1; DO2 Q2 remains zero.
+// Only the original ESP32 EG118 hardware profile uses these input pins.
+// Read-only: no internal pull resistors, no changes to relay or safety logic.
+#if CONFIG_IDF_TARGET_ESP32
+constexpr int DI1_PIN=39,AI1_PIN=35;
+#endif
+int8_t reportedDO2=-1,reportedDI1=-1;
+int reportedAI1=-1,reportedAI1mV=-1;
+void samplePhysicalInputs(){
+#if CONFIG_IDF_TARGET_ESP32
+  reportedDI1=digitalRead(DI1_PIN)==HIGH?1:0;
+  uint32_t sum=0,mv=0;
+  for(int i=0;i<8;i++){sum+=analogRead(AI1_PIN);mv+=analogReadMilliVolts(AI1_PIN);}
+  reportedAI1=(sum+4)/8;reportedAI1mV=(mv+4)/8;
+#endif
+}
 constexpr uint32_t CYCLE_MS=600000, WARM_MIN_MS=180000, WARM_TIMEOUT_MS=300000,
   SAMPLE_MS=60000, RECOVERY_OFF_MS=10000, COOL_MS=600000, ALARM_CLEAR_MS=60000;
 constexpr uint8_t MAX_RETRIES=2, MIN_SAMPLES=15;
@@ -179,6 +194,7 @@ void writeRelay(bool sensorOn) {
   digitalWrite(RELAY_LATCH,LOW);
   shiftOut(RELAY_DATA,RELAY_CLK,MSBFIRST,sensorOn?0:DO1_MASK);
   digitalWrite(RELAY_LATCH,HIGH);
+  reportedDO2=0; // Q2 command bit written low; not physical contact feedback.
 }
 void resetGasReadings() {
   zeh.online=false; gasDataValid=false; gasWarmupLike=false; gasReadyFrames=0;
@@ -244,6 +260,7 @@ void reportRemote(const char* id,const char* result) {
   if(result) snprintf(remoteStatus.result,sizeof(remoteStatus.result),"%s",result);
   snprintf(remoteStatus.mode,sizeof(remoteStatus.mode),"%s",manualMode==1?"on":manualMode==2?"off":manualMode==3?"restart":"auto");
   remoteStatus.power=gasPowerOn;
+  remoteStatus.do2Coil=reportedDO2;remoteStatus.di1Raw=reportedDI1;remoteStatus.ai1Raw=reportedAI1;remoteStatus.ai1MilliVolts=reportedAI1mV;
   portEXIT_CRITICAL(&remoteMux);
 }
 bool localOffAllowed() {
@@ -536,6 +553,10 @@ void handleStatus() {
   s+=",\"module_c\":"+(gasDataValid?asJSONFloat(gasModuleC,0):"null");
   s+=",\"flags\":"+(gasDataValid?String(gasFlags):"null");
   s+=",\"ok\":"+String(zeh.ok)+",\"errors\":"+String(zeh.err)+"}";
+  s+=",\"io\":{\"do2Coil\":"+(reportedDO2<0?String("null"):asJSONBool(reportedDO2!=0));
+  s+=",\"di1Raw\":"+(reportedDI1<0?String("null"):String(reportedDI1));
+  s+=",\"ai1Raw\":"+(reportedAI1<0?String("null"):String(reportedAI1));
+  s+=",\"ai1MilliVolts\":"+(reportedAI1mV<0?String("null"):String(reportedAI1mV))+"}";
   s+=",\"relay_bench_test\":"+asJSONBool(ADI_RELAY_BENCH_TEST);
   s+=",\"sampling_policy\":\""+String(ADI_RELAY_BENCH_TEST?"relay_test":!ADI_AUTO_SAMPLE?"continuous":ADI_AUTO_SAMPLE_ALWAYS?"all_day":"combustion_only")+"\"";
   s+=",\"power_command_on\":"+asJSONBool(gasPowerOn);
@@ -563,6 +584,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;color:#a9bbd4}
 <body><main><header><div><h1>Ahmad Dahlan Smart Incinerator</h1><p>JRAIoT v1.1.1 · Adaptive Gas Sampling · Engineering candidate</p></div><div id="net">Menghubungkan...</div></header>
 <p><a style="color:#71e0ae" href="/wifi">Pengaturan Wi-Fi Internet</a> · hanya melalui AP JRAIoT</p>
 <section class="grid">
+<article><small>PHYSICAL I/O</small><div class="metric">DO1 / DO2 / DI1 / AI1</div><pre id="iodetails"></pre></article>
 <article><small>SYSTEM</small><div class="metric" id="system">—</div><pre id="sysdetails"></pre></article>
 <article><small>CWT TH01S · ID 3</small><div class="metric" id="cwt">—</div><pre id="cwtdetails"></pre></article>
 <article><small>EBYTE ME31 · ID 2</small><div class="metric" id="ebyte">—</div><pre id="ebytedetails"></pre></article>
@@ -576,6 +598,12 @@ async function load(){try{
 const r=await fetch('/status',{cache:'no-store'});if(!r.ok)throw Error(r.status);
 const d=await r.json();el('net').textContent=d.wifi_sta_connected?'STA Online':'STA Offline / Diagnostik AP';
 el('system').textContent=d.uptime_s+' detik';
+el('iodetails').textContent=`DO1 load command: ${d.power_command_on?'ON':'OFF'}\
+DO2 coil command: ${f(d.io?.do2Coil)}\
+DI1 MCU logic: ${f(d.io?.di1Raw)}\
+AI1 ADC raw: ${f(d.io?.ai1Raw)}\
+AI1 ADC pin: ${f(d.io?.ai1MilliVolts,' mV')}\
+Terminal calibration pending`;
 el('sysdetails').textContent=`Uptime ${d.uptime_s}s\nPolling ${d.polls}\nBoot reason ${d.boot_reason}\nFree heap ${d.free_heap} B\nWORK/WDI ${d.led_mode}`;
 el('cwt').textContent=status(d.cwt.online);
 el('cwtdetails').textContent=`Suhu lingkungan: ${f(d.cwt.temperature_c,' °C')}\nKelembapan: ${f(d.cwt.humidity_rh,' %RH')}\nOK: ${d.cwt.ok} | Error: ${d.cwt.errors}`;
@@ -844,6 +872,10 @@ void pollRemote() {
   http.addHeader("Content-Type","text/plain");
   String payload=String(ADI_DEVICE_ID)+"|"+remoteBoot+"|"+(state.ack[0]?state.ack:"-")+"|"+state.result+"|"+state.mode+"|"+(state.power?"1":"0")+"|"+(JRAIOT_MAINTENANCE_OFF_ALLOWED?"1":"0");
   payload+="|1.1.1|"+String(millis()/1000UL)+"|"+String(WiFi.RSSI())+"|"+String(previousRemoteHttpMs)+"|"+String(previousRemoteHttpCode)+"|"+String(ESP.getFreeHeap());
+  payload+="|"+(state.do2Coil<0?String("-"):String(state.do2Coil));
+  payload+="|"+(state.di1Raw<0?String("-"):String(state.di1Raw));
+  payload+="|"+(state.ai1Raw<0?String("-"):String(state.ai1Raw));
+  payload+="|"+(state.ai1MilliVolts<0?String("-"):String(state.ai1MilliVolts));
   const uint32_t started=millis();
   int status=http.POST(payload);
   if(status==200 && http.getSize()<=160){
@@ -879,6 +911,9 @@ void queueTelemetry() {
 void setup() {
   // GPIO3 is UART0 RX/WORK-WDI. NO Serial.begin() here.
   bootReason=esp_reset_reason();
+#if CONFIG_IDF_TARGET_ESP32
+  pinMode(DI1_PIN,INPUT);pinMode(AI1_PIN,INPUT);analogReadResolution(12);analogSetPinAttenuation(AI1_PIN,ADC_11db);
+#endif
   if(ADI_AUTO_SAMPLE || ADI_RELAY_BENCH_TEST){
     pinMode(RELAY_DATA,OUTPUT);pinMode(RELAY_CLK,OUTPUT);pinMode(RELAY_LATCH,OUTPUT);
     digitalWrite(RELAY_CLK,LOW);writeRelay(true);
@@ -951,6 +986,7 @@ void loop() {
       if(elapsed(millis(),powerAt,10000) && gasPowerOn){setGasPower(false,millis());stateAt=millis();}
       else if(!gasPowerOn && elapsed(millis(),stateAt,10000))setGasPower(true,millis());
     }
+    samplePhysicalInputs();
     updateGasController(millis());
     reportRemote(nullptr,nullptr);
     updateHeartbeatMode();
