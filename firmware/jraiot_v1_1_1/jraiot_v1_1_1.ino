@@ -824,6 +824,9 @@ void pushTelemetry(const char* payload) {
     portEXIT_CRITICAL(&txMux);
   }
 }
+// Previous completed command HTTPS request duration (includes TLS/server, not ICMP).
+long previousRemoteHttpMs=-1;
+int previousRemoteHttpCode=0;
 // TLS command polling runs in the existing network worker, never on RS485 or WDI.
 void pollRemote() {
   if(!JRAIOT_REMOTE_ENABLED || !remoteQueue || WiFi.status()!=WL_CONNECTED ||
@@ -840,6 +843,8 @@ void pollRemote() {
   http.addHeader("Authorization",String("Bearer ")+JRAIOT_REMOTE_KEY);
   http.addHeader("Content-Type","text/plain");
   String payload=String(ADI_DEVICE_ID)+"|"+remoteBoot+"|"+(state.ack[0]?state.ack:"-")+"|"+state.result+"|"+state.mode+"|"+(state.power?"1":"0")+"|"+(JRAIOT_MAINTENANCE_OFF_ALLOWED?"1":"0");
+  payload+="|1.1.1|"+String(millis()/1000UL)+"|"+String(WiFi.RSSI())+"|"+String(previousRemoteHttpMs)+"|"+String(previousRemoteHttpCode)+"|"+String(ESP.getFreeHeap());
+  const uint32_t started=millis();
   int status=http.POST(payload);
   if(status==200 && http.getSize()<=160){
     String response=http.getString();RemoteCommand c={};char boot[33]={};char extra=0;
@@ -849,6 +854,7 @@ void pollRemote() {
     }
   }
   http.end();
+  previousRemoteHttpMs=long(millis()-started);previousRemoteHttpCode=status;
 }
 void telemetryWorker(void*) {
   TelemetryPacket packet = {};

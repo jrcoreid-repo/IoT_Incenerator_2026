@@ -12,10 +12,16 @@ export async function POST(request:Request){
     if(raw.length>256)return new Response(null,{status:413,headers});
     const p=raw.split("|");
     const [device,boot,ack,result,mode,power,off]=p;
-    if(p.length!==7||device!==cfg.device||!idPattern.test(boot)||!(ack==="-"||idPattern.test(ack))||
+    if(![7,13].includes(p.length)||device!==cfg.device||!idPattern.test(boot)||!(ack==="-"||idPattern.test(ack))||
        !["none","applied","rejected","ended"].includes(result)||!["auto","on","off","restart"].includes(mode)||!["0","1"].includes(power)||!["0","1"].includes(off))return new Response(null,{status:400,headers});
     const now=Date.now(),k=keys(device);
     const state:Status={boot,ack,result,mode,power:power==="1",offAllowed:off==="1",seenAt:now};
+    if(p.length===13){
+      const [firmware,up,rssi,ms,code,heap]=p.slice(7);
+      const integer=(v:string,min:number,max:number)=>/^-?\d+$/.test(v)&&Number.isSafeInteger(Number(v))&&Number(v)>=min&&Number(v)<=max;
+      if(!/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(firmware)||!integer(up,0,4294967)||!integer(rssi,-127,0)||!integer(ms,-1,120000)||!integer(code,-999,599)||!integer(heap,0,16777216))return new Response(null,{status:400,headers});
+      state.metrics={firmware,uptimeSec:Number(up),rssiDbm:Number(rssi),httpMs:ms==="-1"?null:Number(ms),httpCode:ms==="-1"?null:Number(code),heapBytes:Number(heap)};
+    }
     const rawCommand=await redisCommand(["EVAL",pollScript,2,k.status,k.pending,JSON.stringify(state),boot,Math.floor(now/1000)]);
     if(typeof rawCommand!=="string"||!rawCommand)return new Response(null,{status:204,headers});
     const c=JSON.parse(rawCommand) as Command;

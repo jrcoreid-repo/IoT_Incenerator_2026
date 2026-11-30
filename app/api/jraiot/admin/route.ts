@@ -4,6 +4,7 @@ import { currentSession } from "@/lib/current-session";
 import { trustedAuthRequest } from "@/lib/request-security";
 import { consumeLoginAttempt, clearAccountLoginAttempts } from "@/lib/login-rate-limit";
 import { redisCommand } from "@/lib/redis-command";
+import { isTelemetry, type Telemetry } from "@/lib/telemetry";
 import { remoteConfig,matches,keys,headers,readJson,issueScript,type Command,type Status } from "@/lib/jraiot-remote";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -11,9 +12,19 @@ const reply=(message:string,status:number)=>NextResponse.json({message},{status,
 export async function GET(){
   try{
     if((await currentSession())?.role!=="admin")return reply("Khusus Admin.",403);
-    const cfg=remoteConfig();if(!cfg)return NextResponse.json({enabled:false},{headers});
+    const cfg=remoteConfig();
+    const device=cfg?.device??process.env.JRAIOT_REMOTE_DEVICE_ID??"JRAIoT-vw110-01";
+    const records=await redisCommand(["LRANGE","adi:telemetry:history",0,119]);
+    const telemetry:Telemetry[]=[];
+    if(Array.isArray(records))for(const raw of records){try{const v=JSON.parse(String(raw));if(isTelemetry(v)&&v.deviceId===device)telemetry.push(v);if(telemetry.length===2)break;}catch{}}
+    const latest=telemetry[0]??null,previous=telemetry[1]??null;
+    const telemetryIntervalMs=latest&&previous?Math.max(0,Date.parse(latest.receivedAt)-Date.parse(previous.receivedAt)):null;
+    if(!cfg)return NextResponse.json({enabled:false,device,latest,telemetryIntervalMs,serverAt:Date.now()},{headers});
     const k=keys(cfg.device),state=await readJson<Status>(k.status),last=await readJson<Command>(k.last);
-    return NextResponse.json({enabled:true,device:cfg.device,state,last},{headers});
+    const entries=await redisCommand(["LRANGE",k.audit,0,19]);
+    const audit:Command[]=[];
+    if(Array.isArray(entries))for(const raw of entries){try{const c=JSON.parse(String(raw));if(typeof c.id==="string"&&/^[a-f0-9]{32}$/.test(c.id)&&["auto","on","off","restart"].includes(c.action)&&Number.isFinite(c.issuedAt))audit.push(c);}catch{}}
+    return NextResponse.json({enabled:true,device,state,last,latest,telemetryIntervalMs,audit,serverAt:Date.now()},{headers});
   }catch{return reply("Diagnostik tidak tersedia.",503);}
 }
 export async function POST(request:Request){

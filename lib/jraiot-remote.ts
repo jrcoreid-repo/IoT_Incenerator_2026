@@ -10,7 +10,7 @@ export function remoteConfig(){
 }
 export function matches(a:string,b:string){return timingSafeEqual(createHash("sha256").update(a).digest(),createHash("sha256").update(b).digest());}
 export const keys=(device:string)=>({status:"adi:remote:status:"+device,pending:"adi:remote:pending:"+device,last:"adi:remote:last:"+device,audit:"adi:remote:audit:"+device});
-export type Status={boot:string;ack:string;result:string;mode:string;power:boolean;offAllowed:boolean;seenAt:number};
+export type Status={boot:string;ack:string;result:string;mode:string;power:boolean;offAllowed:boolean;seenAt:number;ackAt?:number;deliveredId?:string;deliveredAt?:number;pollIntervalMs?:number;metrics?:{firmware:string;uptimeSec:number;rssiDbm:number;httpMs:number|null;httpCode:number|null;heapBytes:number}};
 export type Command={id:string;boot:string;expiry:number;action:string;seconds:number;issuedAt:number;actor:string};
 export async function readJson<T>(key:string):Promise<T|null>{const raw=await redisCommand(["GET",key]);return typeof raw==="string"?JSON.parse(raw) as T:null;}
 export const issueScript=`
@@ -32,11 +32,27 @@ redis.call('EXPIRE',KEYS[4],604800)
 return 1
 `;
 export const pollScript=`
-redis.call('SET',KEYS[1],ARGV[1],'EX',45)
+local state=cjson.decode(ARGV[1])
+local old=redis.call('GET',KEYS[1])
+if old then
+  local p=cjson.decode(old)
+  if p.boot==state.boot then
+    state.pollIntervalMs=math.max(0,state.seenAt-p.seenAt)
+    if p.deliveredId then state.deliveredId=p.deliveredId;state.deliveredAt=p.deliveredAt end
+    if state.ack~='-' and p.ack==state.ack then state.ackAt=p.ackAt end
+  end
+end
+if state.ack~='-' and not state.ackAt then state.ackAt=state.seenAt end
 local command=redis.call('GET',KEYS[2])
-if not command then return '' end
-local c=cjson.decode(command)
-redis.call('DEL',KEYS[2])
-if c.boot~=ARGV[2] or c.expiry<=tonumber(ARGV[3]) then return '' end
-return command
+local reply=''
+if command then
+  local c=cjson.decode(command)
+  redis.call('DEL',KEYS[2])
+  if c.boot==ARGV[2] and c.expiry>tonumber(ARGV[3]) then
+    state.deliveredId=c.id;state.deliveredAt=state.seenAt;reply=command
+  end
+end
+-- Keep last observation for engineering inspection; stale check remains 45 s.
+redis.call('SET',KEYS[1],cjson.encode(state),'EX',604800)
+return reply
 `;

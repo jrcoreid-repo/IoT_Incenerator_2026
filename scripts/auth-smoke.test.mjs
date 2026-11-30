@@ -101,10 +101,14 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
         const [statusKey,pendingKey,lastKey]=parts.slice(3,3+Number(parts[2]));
         const args=parts.slice(3+Number(parts[2]));
         if(Number(parts[2])===2){
-          strings.set(statusKey,args[0]);
+          const state=JSON.parse(args[0]),prev=JSON.parse(strings.get(statusKey)??"null");
+          if(prev?.boot===state.boot){state.pollIntervalMs=state.seenAt-prev.seenAt;state.deliveredId=prev.deliveredId;state.deliveredAt=prev.deliveredAt;if(prev.ack===state.ack)state.ackAt=prev.ackAt;}
+          if(state.ack!=="-"&&!state.ackAt)state.ackAt=state.seenAt;
           const c=strings.get(pendingKey);strings.delete(pendingKey);
           const command=c?JSON.parse(c):null;
           result=command&&command.boot===args[1]&&command.expiry>Number(args[2])?c:"";
+          if(result){state.deliveredId=command.id;state.deliveredAt=state.seenAt;}
+          strings.set(statusKey,JSON.stringify(state));
         }else{
           const s=JSON.parse(strings.get(statusKey)??"null");
           const prior=JSON.parse(strings.get(lastKey)??"null");
@@ -298,7 +302,7 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
     assert.equal((await remotePoll()).status,204);
     assert.equal((await remotePoll(commandId,"applied")).status,204);
     const remoteRead=await request("/api/jraiot/admin",{headers:{cookie:adminCookie}});
-    assert.equal(remoteRead.status,200);assert.equal((await remoteRead.json()).state.ack,commandId);
+    assert.equal(remoteRead.status,200);const remoteState=(await remoteRead.json()).state;assert.equal(remoteState.ack,commandId);assert.ok(remoteState.ackAt>=remoteState.deliveredAt);assert.equal(remoteState.deliveredId,commandId);
     assert.equal((await sendRemote("auto")).status,200);
     assert.equal((await remotePoll("-","none","b".repeat(32))).status,204);
 

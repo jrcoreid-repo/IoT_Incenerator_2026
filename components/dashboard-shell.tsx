@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Activity, AlertTriangle, BarChart3, Bell, BrainCircuit, Camera, Cloud, Cpu, Download, Flame, Gauge, History, Home, LogOut, MapPin, RefreshCcw, Settings, ShieldCheck, Thermometer, Users, Wifi, Wind } from "lucide-react";
 import UserManagement from "@/components/user-management";
-import JraiotMaintenance from "@/components/jraiot-maintenance";
+
 import IncineratorVisual from "@/components/incinerator-visual";
 import { GasUpdateMeta } from "@/components/gas-update-meta";
 import VisionMonitor from "@/components/vision-monitor";
@@ -482,6 +482,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
             return <button key={item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}><Icon size={18} />{item.label}</button>;
           })}
         </nav>
+        {isAdmin && <a href="/admin/control-panel" className="primary-button" style={{display:"flex",alignItems:"center",gap:8,margin:"8px 12px"}}><Cpu size={18}/>Control Panel</a>}
         <div className="sidebar-footer">
           <div className="mini-status"><span className={fresh && !webIssue ? "status-dot" : "offline-dot"} /> {connectionLabel}</div>
           <div className="account-role-meta"><ShieldCheck size={15} /><span>{isAdmin ? "ADMIN" : "USER · OPERATOR"}<small>{username}</small></span></div>
@@ -729,7 +730,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
             </div>
             <p className="data-origin-note">DO1 hanya mengendalikan suplai Winsen melalui COM–NC, bukan pembakaran. Perintah daya berbeda dari hasil pengukuran tegangan. Data gas berkala bukan pengganti pemantauan keselamatan kontinu.</p>
           </section>
-          <JraiotMaintenance />
+          <div className="panel full-span settings-panel"><div className="panel-heading"><div><p className="section-kicker">Engineering · Admin</p><h2>JRAIoT Control Panel</h2></div><Cpu size={22}/></div><p className="muted">Kontrol I/O, konfirmasi perintah, diagnostik jaringan dan firmware.</p><a className="primary-button" href="/admin/control-panel">Buka Control Panel</a></div>
           <div className="panel full-span settings-panel"><div className="panel-heading"><div><p className="section-kicker">Khusus pengelola</p><h2>Ambang analisis proses</h2></div><Settings size={22} /></div>
             <p className="muted">Perubahan ambang disimpan di server dan berlaku untuk semua Operator. Batas ini hanya digunakan untuk pemantauan, bukan standar emisi resmi atau pengendali mesin.</p>
             <div className="settings-grid">{thresholdKeys.map(key => <label key={key}>{thresholdLabels[key]}
@@ -758,6 +759,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
           const Icon = item.icon;
           return <button key={item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}><Icon size={19} /><span>{item.id === "ai" ? "Analisis" : item.label}</span></button>;
         })}
+        {isAdmin&&<a href="/admin/control-panel" style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:4,fontSize:10}}><Cpu size={19}/>Control</a>}
         <button type="button" onClick={logout} aria-label="Keluar dari dashboard"><LogOut size={19} /><span>Keluar</span></button>
       </nav>
     </div>
