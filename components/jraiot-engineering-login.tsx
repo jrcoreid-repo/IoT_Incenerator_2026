@@ -24,7 +24,7 @@ export default function EngineeringLogin({configured}:{configured:boolean}){
     {(!configured||error)&&<p className={styles.engineeringError} role="alert">{error||"Akses engineering belum dikonfigurasi. Hubungi JRCORE."}</p>}
     <button type="submit" disabled={!configured||busy||!id||!password}><ShieldCheck size={18}/>{busy?"AUTHENTICATING…":"AUTHENTICATE & UNLOCK"}</button>
    </form>
-   <div className={styles.engineeringHelp}><Mail size={19}/><div><strong>Butuh bantuan perangkat?</strong><p>Untuk kendala, permintaan perubahan kontrol, atau firmware, silakan hubungi engineer JRCORE. Jangan mengubah perangkat tanpa koordinasi.</p><a href="mailto:jrcore.sercvice@gmail.com">jrcore.sercvice@gmail.com</a></div></div>
+   <div className={styles.engineeringHelp}><Mail size={19}/><div><strong>Butuh bantuan perangkat?</strong><p>Untuk kendala, permintaan perubahan kontrol, atau firmware, silakan hubungi engineer JRCORE. Jangan mengubah perangkat tanpa koordinasi.</p><a href="mailto:jrcore.service@gmail.com">jrcore.service@gmail.com</a></div></div>
    <p className={styles.engineeringFooter}>Session max. 15 menit · Akses dilindungi server · JRCORE</p>
   </div><div className={styles.hazardStripe} aria-hidden="true"/>
  </section></main>;
