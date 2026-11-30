@@ -634,7 +634,7 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
              
              {showArchiveChart && archiveDomain ? <TelemetryTrendChart data={archiveChartData} gaps={archiveGaps} keys={["furnaceTrend","stackTrend"]} range={archiveDomain}/> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
            </div>
-           <div className="panel full-span history-plot"><div className="panel-heading"><div><p className="section-kicker">Parameter gas</p><h2>Tren CO, H₂, VOC</h2>{archiveGasSamples.length>0 && <p className="muted">Pengukuran berkala · Garis penghubung adalah perkiraan tren.</p>}</div><span className="chip">ppm</span></div>
+           <div className="panel full-span history-plot"><div className="panel-heading"><div><p className="section-kicker">Parameter gas</p><h2>Tren Gas Pembakaran</h2><p className="muted">CO, H₂, VOC · Kurva tren dihaluskan</p></div><span className="chip">ppm</span></div>
              {showArchiveChart && archiveDomain ? <TelemetryTrendChart data={gasChartData} gaps={archiveGaps} keys={["coTrend","h2Trend","vocTrend"]} range={archiveDomain}/> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
            </div>
            <div className="panel full-span history-plot"><div className="panel-heading"><div><p className="section-kicker">Kondisi lingkungan</p><h2>Suhu udara</h2></div><span className="chip">°C</span></div>

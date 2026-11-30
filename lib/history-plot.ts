@@ -90,22 +90,82 @@ export function buildTrendPlot(points: PlotPoint[],gaps?:PlotGap[]) {
   return rows.map(({segment: _segment,...row})=>row);
 }
 
+const gasPlotKeys=["coTrend","h2Trend","vocTrend"] as const;
+type GasPlotRow=TrendRowBase & {auto:boolean;deviceId:string};
+type TrendRowBase=Omit<TrendRow,"segment">;
+
+/** Display-only Gaussian trend. Use real observations, not interpolated points,
+ * and never cross a null sentinel, an annotated outage or device/mode boundary.
+ * Time weighting avoids overrepresenting bursts of frequent measurements.
+ * A symmetric retrospective filter can broaden events; not an alarm input. */
+function smoothGasHistory(rows:GasPlotRow[],gaps:PlotGap[]=[]):GasPlotRow[]{
+  const out=rows.map(p=>({...p,estimatedKeys:[...p.estimatedKeys]}));
+  for(const key of gasPlotKeys){
+    let start=0;
+    function filter(end:number){
+      if(end-start<3)return;
+      const actual=rows.slice(start,end).filter(p=>valid(p[key])&&!p.estimatedKeys.includes(key));
+      if(actual.length<3)return;
+      const deltas=actual.slice(1).map((p,i)=>p.timeMs-actual[i].timeMs).filter(d=>d>0).sort((a,b)=>a-b);
+      const cadence=deltas[Math.floor(deltas.length/2)]??60000;
+      // 5-minute minimum sigma for bursty one-minute samples; 15-minute
+      // sigma at normal 10-minute cadence. Window is finite (3 sigma).
+      const sigma=Math.min(900000,Math.max(300000,1.5*cadence));
+      const weights=actual.map((p,i)=>{
+        const left=i?Math.min(2*cadence,p.timeMs-actual[i-1].timeMs):cadence;
+        const right=i+1<actual.length?Math.min(2*cadence,actual[i+1].timeMs-p.timeMs):cadence;
+        return Math.max(1,(left+right)/2);
+      });
+      let left=0,right=0;
+      for(let i=start;i<end;i++){
+        const t=rows[i].timeMs;
+        while(left<actual.length&&actual[left].timeMs<t-3*sigma)left++;
+        while(right<actual.length&&actual[right].timeMs<=t+3*sigma)right++;
+        let total=0,weight=0;
+        for(let j=left;j<right;j++){
+          const z=(actual[j].timeMs-t)/sigma;
+          const w=Math.exp(-0.5*z*z)*weights[j];
+          total+=w*actual[j][key]!;weight+=w;
+        }
+        if(weight>0){out[i][key]=total/weight;if(!out[i].estimatedKeys.includes(key))out[i].estimatedKeys.push(key);}
+      }
+    }
+    for(let i=0;i<rows.length;i++){
+      const p=rows[i],prev=rows[i-1];
+      if(!valid(p[key])){filter(i);start=i+1;continue;}
+      if(i>start&&prev&&(p.auto!==prev.auto||p.deviceId!==prev.deviceId||p.timeMs<=prev.timeMs||
+        gaps.some(g=>g.keys.includes(key)&&g.from<p.timeMs&&g.to>prev.timeMs))){filter(i);start=i;}
+    }
+    filter(rows.length);
+  }
+  return out;
+}
+
 /** Separate sparse completed samples from frequent environmental telemetry. */
 export function buildGasHistoryPlot(history: Telemetry[], samples: GasHistoryPoint[],gaps?:PlotGap[]) {
-  const legacy=buildTrendPlot(history.filter(p=>!p.gasSampling),gaps).map(p=>({...p,auto:false,deviceId:""}));
+  // Keep legacy devices distinct even when archived history is thinned.
+  const legacyGroups:Telemetry[][]=[];
+  for(const p of history){
+    if(p.gasSampling){if(legacyGroups.at(-1)?.length)legacyGroups.push([]);continue;}
+    const group=legacyGroups.at(-1);
+    if(!group|| (group.length&&group[0].deviceId!==p.deviceId))legacyGroups.push([p]);
+    else group.push(p);
+  }
+  const legacy=legacyGroups.flatMap((group,i)=>buildTrendPlot(group,gaps).map(p=>({...p,auto:false,deviceId:"legacy:"+i+":"+group[0].deviceId})));
   const auto=samples.map(p=>({timeMs:Date.parse(p.measuredAt),coTrend:p.co,h2Trend:p.h2,vocTrend:p.voc,
     furnaceTrend:null,stackTrend:null,ambientTrend:null,humidityTrend:null,furanTrend:null,
     estimatedKeys:[] as BridgeKey[],auto:true,deviceId:p.deviceId}));
   const sorted=[...legacy,...auto].sort((a,b)=>a.timeMs-b.timeMs);
-  return sorted.flatMap((p,i)=>{
+  const bridged=sorted.flatMap((p,i)=>{
     const a=sorted[i-1];
-    if(!a || p.timeMs<=a.timeMs || (!a.auto&&!p.auto)) return [p];
+    if(!a || p.timeMs<=a.timeMs || (!a.auto&&!p.auto&&a.deviceId===p.deviceId)) return [p];
     const same=a.auto&&p.auto&&a.deviceId===p.deviceId&&p.timeMs-a.timeMs<=900000&&!gaps?.some(g=>g.keys.some(k=>k==="coTrend"||k==="h2Trend"||k==="vocTrend")&&g.from<p.timeMs&&g.to>a.timeMs);
     return [{...p,timeMs:(a.timeMs+p.timeMs)/2,
       coTrend:same?(a.coTrend!+p.coTrend!)/2:null,h2Trend:same?(a.h2Trend!+p.h2Trend!)/2:null,
       vocTrend:same?(a.vocTrend!+p.vocTrend!)/2:null,
       estimatedKeys:same?["coTrend","h2Trend","vocTrend"] as BridgeKey[]:[]},p];
   });
+  return smoothGasHistory(bridged,gaps);
 }
 
 export type PlotRow=ReturnType<typeof buildTrendPlot>[number];

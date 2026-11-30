@@ -22,6 +22,7 @@ function full(t:number){return new Date(t).toLocaleString("id-ID",{dateStyle:"me
 export function TelemetryTrendChart({data,gaps,keys,range,live=false,yMax}:{
   data:PlotRow[];gaps:PlotGap[];keys:CoverageKey[];range:[number,number];live?:boolean;yMax?:number;
 }){
+  const gasOnly=keys.every(k=>k==="coTrend"||k==="h2Trend"||k==="vocTrend");
   const domain:[number,number]=range[1]>range[0]?range:[range[0]-5000,range[0]+5000];
   const rows=useMemo(()=>maskPlotGaps(data,gaps,keys,domain),[data,gaps,keys,domain[0],domain[1]]);
   const bands=useMemo(()=>chartGapBands(gaps,keys,domain),[gaps,keys,domain[0],domain[1]]);
@@ -40,7 +41,7 @@ export function TelemetryTrendChart({data,gaps,keys,range,live=false,yMax}:{
           }} formatter={(value,_name,item)=>{
             if(typeof value!=="number"||!Number.isFinite(value))return "Tidak tersedia";
             const estimated=(item.payload as PlotRow|undefined)?.estimatedKeys?.includes(item.dataKey as CoverageKey);
-            return value.toLocaleString("id-ID",{maximumFractionDigits:1})+(estimated?" (perkiraan)":"");
+            return value.toLocaleString("id-ID",{maximumFractionDigits:gasOnly?0:1})+(gasOnly?" (tren)":estimated?" (perkiraan)":"");
           }}/>
           <Legend iconType="plainline" wrapperStyle={{fontSize:12,paddingTop:8}}/>
           {keys.map(k=>{const s=SERIES[k];return <Line key={k} type="monotone" dataKey={k} name={s.name} stroke={s.color} unit={s.unit} strokeWidth={2.7} dot={count[k]===1?{r:4}:false} connectNulls={false} isAnimationActive={false}/>;})}
@@ -48,6 +49,6 @@ export function TelemetryTrendChart({data,gaps,keys,range,live=false,yMax}:{
       </ResponsiveContainer>
     </div>
     {labels.length>0&&<div className="telemetry-gap-legend" aria-label="Keterangan area grafik">{labels.map(g=><span key={bandLabel(g)+color(g)}><i style={{background:color(g)}}/>{bandLabel(g)}</span>)}</div>}
-    <p className="telemetry-chart-note">Garis halus dan sambungan pendek adalah perkiraan tren; area berwarna menandai periode tanpa data atau analisis. Rekaman CSV tetap asli.</p>
+    <p className="telemetry-chart-note">{gasOnly?"Kurva tren dihaluskan kuat; puncak sesaat dapat lebih tinggi dan waktu kejadian dapat tampak melebar. Bukan nilai pengukuran aktual atau dasar alarm. Lihat CSV untuk rekaman asli.":"Garis halus dan sambungan pendek adalah perkiraan tren; area berwarna menandai periode tanpa data atau analisis. Rekaman CSV tetap asli."}</p>
   </>;
 }

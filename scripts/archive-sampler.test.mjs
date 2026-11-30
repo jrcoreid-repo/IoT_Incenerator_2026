@@ -200,3 +200,29 @@ test("optional completed module temperature mean stays separate from live readin
   assert.equal(completedGasSample(invalid).co,1);
   assert.equal(completedGasSample(invalid).gasModuleC,undefined);
 });
+
+test("strong gas trend reduces alternating spikes, retains positive sustained signal and leaves source unchanged",async()=>{
+  const {buildGasHistoryPlot}=await import("data:text/javascript;base64,"+Buffer.from(plotJs).toString("base64"));
+  const base=1794232800000;
+  const samples=Array.from({length:81},(_,i)=>({deviceId:"A",measuredAt:new Date(base+i*60000).toISOString(),co:i>=20&&i<=60?(i%2?1000:0):0,h2:0,voc:0,sampleCount:20}));
+  const before=JSON.stringify(samples),rows=buildGasHistoryPlot([],samples);
+  assert.equal(JSON.stringify(samples),before);
+  assert.equal(rows[0].coTrend,0);
+  assert.ok(rows.every(r=>r.coTrend===null||r.coTrend>=0&&r.coTrend<=1000));
+  const middle=rows.filter(r=>r.timeMs>=base+35*60000&&r.timeMs<=base+45*60000);
+  assert.ok(middle.every(r=>r.coTrend>350&&r.coTrend<650));
+  assert.ok(middle.every(r=>r.estimatedKeys.includes("coTrend")&&r.h2Trend===0));
+});
+test("strong gas smoothing cannot cross gaps, device or measurement mode changes",async()=>{
+  const {buildGasHistoryPlot}=await import("data:text/javascript;base64,"+Buffer.from(plotJs).toString("base64"));
+  const base=1794232800000;
+  const sample=(i,v,deviceId="A")=>({deviceId,measuredAt:new Date(base+i*60000).toISOString(),co:v,h2:v,voc:v,sampleCount:20});
+  const samples=[sample(0,0),sample(1,0),sample(2,0),sample(3,1000),sample(4,1000),sample(5,1000),sample(6,0,"B"),sample(7,0,"B"),sample(8,0,"B")];
+  const gap={from:base+2*60000,to:base+3*60000,kind:"connection",keys:["coTrend","h2Trend","vocTrend"],long:false};
+  const rows=buildGasHistoryPlot([],samples,[gap]);
+  assert.equal(rows.find(r=>r.timeMs===base+2.5*60000).coTrend,null);
+  assert.equal(rows.find(r=>r.timeMs===base+5.5*60000).coTrend,null);
+  assert.equal(rows.find(r=>r.timeMs===base+2*60000).coTrend,0);
+  assert.equal(rows.find(r=>r.timeMs===base+3*60000).coTrend,1000);
+  assert.equal(rows.find(r=>r.timeMs===base+6*60000).coTrend,0);
+});
