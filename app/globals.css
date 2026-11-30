@@ -1201,27 +1201,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 .inc-fixed-emission .inc-furan-score {font-size:clamp(25px,2.35vw,36px);}
 .inc-fixed-emission .inc-furan-topline>span {font-size:10px;}
 
-/* Desktop only: ZEH100 module temperature displayed as an operator-readable
-   gas sensor temperature, beneath (not inside) the furan risk estimate.
-   Missing, offline and warming-up values are rendered as — by the component. */
-.inc-fixed-emission .inc-gas-device-temperature {
-  display:flex;align-items:center;justify-content:space-between;gap:10px;
-  min-width:0;margin-top:18px;padding:14px 11px 13px;
-  border-top:1px solid rgba(44,104,72,.2);
-}
-.inc-fixed-emission .inc-gas-device-temperature-label {
-  display:flex;align-items:center;gap:7px;min-width:0;
-  color:#2b7853;font:800 10px/1.25 var(--font-mono);letter-spacing:.035em;
-}
-.inc-fixed-emission .inc-gas-device-temperature-label svg {flex:none;color:#318d61;}
-.inc-fixed-emission .inc-gas-device-temperature-value {
-  color:#174931;font:800 clamp(23px,2vw,30px)/1 var(--font-mono);
-  font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.045em;
-}
-.inc-fixed-emission .inc-gas-device-temperature-value small {
-  margin-left:5px;color:#658270;font:700 11px/1 var(--font-mono);letter-spacing:normal;
-}
-
 /* Desktop narrow: retain exact panel geometry in a scrollable artwork, rather than
    squeeze the 450×300 and 450×635 panels until their readings become illegible. */
 @media (min-width:851px) and (max-width:1380px) {
@@ -1691,7 +1670,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 .inc-fixed-emission .gas-update-time {display:flex;flex-wrap:wrap;gap:2px 5px;align-items:baseline;}
 .inc-fixed-emission .gas-update-time .gas-update-label {font-weight:600;}
 .inc-fixed-emission .inc-combined-section {padding-bottom:6px;margin-bottom:6px;}
-.inc-fixed-emission .inc-gas-device-temperature {margin-top:auto;padding:7px 5px 2px;}
 .inc-fixed-emission .inc-furan-prediction {margin-top:3px;}
 @media(max-width:850px) {
   .hero-gas-mini .gas-update-meta {font-size:10px;line-height:1.3;}
@@ -1781,17 +1759,3 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 .app-shell.telemetry-offline :is(.hero-temperature-mini,.hero-gas-mini,.sensor-card) {background:#fff0c8!important;border-color:#c99839!important;}
 .app-shell.telemetry-offline :is(.hero-temperature-mini,.hero-gas-mini,.sensor-card) :is(strong,.metric-value) {color:#77501b!important;}
 
-/* Module temperature is an independent observation, never the gas average timestamp. */
-.app-shell .inc-gas-device-temperature {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 5px;align-items:center;padding-top:5px;padding-bottom:2px;}
-.inc-gas-temp-meta {grid-column:1/-1;display:grid;gap:1px;min-width:0;color:#584671;font:500 10px/1.2 var(--font-ui);}
-.inc-gas-temp-meta time {font-variant-numeric:tabular-nums;}
-.inc-gas-temp-meta .temp-live {color:#126c48;font-weight:600;}
-.inc-gas-temp-meta .temp-retained {color:#875b16;font-weight:600;}
-.inc-fixed-emission .inc-gas-temp-meta {font-size:clamp(8px,.76vw,10px);}
-.inc-mobile-temp-summary {display:none;}
-@media(max-width:850px){
-  .inc-visual.inc-mobile-ready .inc-mobile-temp-summary {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;margin:6px 7px;padding:9px 11px;border:1px solid #b29bd5;border-radius:10px;background:linear-gradient(145deg,#fff,#eae1fa);color:#5b329b;}
-  .inc-mobile-temp-summary>div:first-child {display:flex;align-items:center;gap:5px;font:700 11px/1.2 var(--font-mono);}
-  .inc-mobile-temp-summary>strong {font:700 20px/1.2 var(--font-mono);}
-  .inc-mobile-temp-summary>strong small {font-size:10px;}
-}
