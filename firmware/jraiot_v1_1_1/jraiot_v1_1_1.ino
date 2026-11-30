@@ -25,6 +25,7 @@
 #include "config.h"
 #include "ca_roots.h"
 #include "gas_state.h"
+#include "station_config.h"
 
 const char* AP_SSID = DIAG_AP_SSID;
 const char* AP_PASSWORD = DIAG_AP_PASSWORD;
@@ -618,7 +619,7 @@ load();setInterval(load,2000);
 // Wi-Fi configuration: AP-only, password re-confirmation, CSRF token,
 // nonblocking trial and single-blob NVS commit only after a successful HTTPS ingest.
 // Never expose saved station password in the local UI, status or telemetry.
-struct StationConfig { uint32_t magic; char ssid[33]; char password[64]; };
+
 constexpr uint32_t STATION_MAGIC=0x4a524157;
 StationConfig activeStation={},candidateStation={};
 bool trialQueued=false,trialActive=false,trialConnecting=false;
