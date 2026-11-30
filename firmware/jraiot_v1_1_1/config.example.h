@@ -25,3 +25,5 @@
 // Local commissioning only. Never enable without independent continuous gas protection.
 #define JRAIOT_MAINTENANCE_OFF_ALLOWED 0
 #define JRAIOT_RESEARCH_FIXED_CYCLE 0
+
+// Wi-Fi SSID/password above are fallback defaults; a verified local /wifi change is stored in NVS and takes precedence.

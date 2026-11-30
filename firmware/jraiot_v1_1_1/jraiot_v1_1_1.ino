@@ -21,6 +21,7 @@
 #include <math.h>
 #include <cstring>
 #include <cstdio>
+#include <Preferences.h>
 #include "config.h"
 #include "ca_roots.h"
 #include "gas_state.h"
@@ -72,6 +73,9 @@ portMUX_TYPE txMux = portMUX_INITIALIZER_UNLOCKED;
 uint32_t txOK = 0, txError = 0;
 int lastHttpStatus = 0;
 bool ntpConfigured = false; // Only accessed by network task.
+// Shared proof of an HTTPS ingest attempt started on the candidate network.
+uint32_t wifiTrialGeneration=0,wifiVerifiedGeneration=0;
+char wifiTrialExpected[33]={};
 
 void recordPost(int status) {
   portENTER_CRITICAL(&txMux);
@@ -557,6 +561,7 @@ small{color:#9fb0c9}strong{font-size:18px}.metric{font-size:20px;margin-top:8px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;color:#a9bbd4}
 </style></head>
 <body><main><header><div><h1>Ahmad Dahlan Smart Incinerator</h1><p>JRAIoT v1.1.1 · Adaptive Gas Sampling · Engineering candidate</p></div><div id="net">Menghubungkan...</div></header>
+<p><a style="color:#71e0ae" href="/wifi">Pengaturan Wi-Fi Internet</a> · hanya melalui AP JRAIoT</p>
 <section class="grid">
 <article><small>SYSTEM</small><div class="metric" id="system">—</div><pre id="sysdetails"></pre></article>
 <article><small>CWT TH01S · ID 3</small><div class="metric" id="cwt">—</div><pre id="cwtdetails"></pre></article>
@@ -587,27 +592,138 @@ load();setInterval(load,2000);
 }
 
 
-// STA reconnects in main task; no reboot and SoftAP remains reachable.
-bool stationConfigured() {
-  return strlen(WIFI_SSID) > 0 && strlen(WIFI_PASSWORD) > 0 &&
-    strcmp(WIFI_SSID,"YOUR_2_4GHZ_WIFI") != 0 &&
-    strcmp(WIFI_PASSWORD,"YOUR_WIFI_PASSWORD") != 0;
+// Wi-Fi configuration: AP-only, password re-confirmation, CSRF token,
+// nonblocking trial and single-blob NVS commit only after a successful HTTPS ingest.
+// Never expose saved station password in the local UI, status or telemetry.
+struct StationConfig { uint32_t magic; char ssid[33]; char password[64]; };
+constexpr uint32_t STATION_MAGIC=0x4a524157;
+StationConfig activeStation={},candidateStation={};
+bool trialQueued=false,trialActive=false;
+uint32_t trialAt=0,trialQueuedAt=0,trialGeneration=0,lastWifiSubmit=0;
+bool wifiSubmitSeen=false;
+char wifiNonce[33]={};
+const char* wifiMessage="Menggunakan konfigurasi awal";
+bool validStation(const StationConfig& c) {
+  if(c.magic!=STATION_MAGIC || !memchr(c.ssid,0,sizeof(c.ssid)) || !memchr(c.password,0,sizeof(c.password)))return false;
+  size_t n=strlen(c.ssid),p=strlen(c.password);
+  return n>=1 && n<=32 && p>=8 && p<=63 && strcmp(c.ssid,"YOUR_2_4GHZ_WIFI")!=0 && strcmp(c.password,"YOUR_WIFI_PASSWORD")!=0;
 }
+void loadStation() {
+  activeStation.magic=STATION_MAGIC;
+  if(strlen(WIFI_SSID)<=32 && strlen(WIFI_PASSWORD)<=63){
+    snprintf(activeStation.ssid,sizeof(activeStation.ssid),"%s",WIFI_SSID);
+    snprintf(activeStation.password,sizeof(activeStation.password),"%s",WIFI_PASSWORD);
+  }
+  Preferences p;
+  if(p.begin("jraiot-wifi",true)){
+    StationConfig saved={};
+    if(p.getBytesLength("station")==sizeof(saved) && p.getBytes("station",&saved,sizeof(saved))==sizeof(saved) && validStation(saved)){
+      activeStation=saved;wifiMessage="Menggunakan konfigurasi tersimpan";
+    }
+    memset(&saved,0,sizeof(saved));p.end();
+  }
+  snprintf(wifiNonce,sizeof(wifiNonce),"%08lx%08lx%08lx%08lx",(unsigned long)esp_random(),(unsigned long)esp_random(),(unsigned long)esp_random(),(unsigned long)esp_random());
+}
+bool saveStation(const StationConfig& c) {
+  Preferences p;
+  if(!p.begin("jraiot-wifi",false))return false;
+  bool ok=p.putBytes("station",&c,sizeof(c))==sizeof(c);
+  p.end();return ok;
+}
+bool stationConfigured() {return validStation(activeStation);}
 bool diagnosticsConfigured() {
-  return strlen(AP_PASSWORD) >= 12 &&
-    strcmp(AP_PASSWORD, "CHANGE_TO_STRONG_AP_PASSWORD") != 0;
+  return strlen(AP_PASSWORD)>=12 && strlen(AP_PASSWORD)<=63 &&
+    strcmp(AP_PASSWORD,"CHANGE_TO_STRONG_AP_PASSWORD")!=0;
+}
+bool localWifiRequest() {
+  return diagnosticsConfigured() && server.client().localIP()==WiFi.softAPIP();
+}
+String htmlText(const String& text) {
+  String out;
+  for(size_t i=0;i<text.length();i++){
+    char c=text[i];
+    if(c=='&')out+="&amp;";else if(c=='<')out+="&lt;";else if(c=='>')out+="&gt;";else if(c=='"')out+="&quot;";else if(c==39)out+="&#39;";else out+=c;
+  }
+  return out;
+}
+void wifiHeaders() {
+  server.sendHeader("Cache-Control","no-store");
+  server.sendHeader("X-Content-Type-Options","nosniff");
+  server.sendHeader("X-Frame-Options","DENY");
+  server.sendHeader("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
+}
+void handleWifi() {
+  wifiHeaders();
+  if(!localWifiRequest()){server.send(403,"text/plain","AP JRAIoT only");return;}
+  String page=F("<!doctype html><html lang='id'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>JRAIoT Wi-Fi</title><style>body{font:16px system-ui;background:#0e1725;color:#e9f1ff;margin:20px}main{max-width:480px;margin:auto}article{background:#182639;border:1px solid #32445a;border-radius:14px;padding:18px}label{display:block;margin:12px 0}input{display:block;box-sizing:border-box;width:100%;padding:10px;margin-top:5px;border:1px solid #64748b;border-radius:6px;background:#0e1725;color:#fff}button{padding:12px;background:#71e0ae;border:0;border-radius:6px;color:#10283c;font-weight:bold}a{color:#71e0ae}small{color:#a9bbd4}</style><main><h1>JRAIoT · Wi-Fi Internet</h1><article><p>Status STA: ");
+  page+=WiFi.status()==WL_CONNECTED?"Terhubung":"Tidak terhubung";
+  page+=F("</p><p>SSID tersimpan: <strong>");page+=htmlText(String(activeStation.ssid));page+=F("</strong></p><p>");page+=wifiMessage;page+=F("</p>");
+  if(trialQueued||trialActive){
+    page+=F("<p>Uji jaringan sedang berlangsung (maks. 90 detik). Jika AP terputus karena perubahan kanal, sambungkan ulang dan buka halaman ini.</p><a href='/wifi'>Refresh status</a>");
+  }else{
+    page+=F("<form action='/wifi' method='POST' autocomplete='off'><input type='hidden' name='nonce' value='");page+=wifiNonce;
+    page+=F("'><label>SSID Wi-Fi 2.4 GHz<input name='ssid' maxlength='32' required></label><label>Password Wi-Fi baru<input name='password' type='password' minlength='8' maxlength='63' required autocomplete='new-password'></label><label>Konfirmasi password AP JRAIoT<input name='ap' type='password' required maxlength='63' autocomplete='off'></label><button type='submit'>Uji &amp; simpan jaringan</button></form><p><small>Password lama tidak ditampilkan. Jaringan baru hanya disimpan setelah koneksi dan pengiriman telemetry HTTPS berhasil.</small></p>");
+  }
+  page+=F("</article><p><a href='/'>Kembali ke diagnostik</a></p></main></html>");
+  server.send(200,"text/html; charset=utf-8",page);
+}
+void handleWifiPost() {
+  wifiHeaders();
+  if(!localWifiRequest() || !server.hasArg("nonce") || server.arg("nonce")!=wifiNonce || !server.hasArg("ap") || server.arg("ap")!=AP_PASSWORD){server.send(403,"text/plain","Akses ditolak");return;}
+  const uint32_t now=millis();
+  if(trialQueued||trialActive || (wifiSubmitSeen && !elapsed(now,lastWifiSubmit,10000))){server.send(409,"text/plain","Uji sedang berlangsung atau tunggu sebelum mencoba lagi");return;}
+  lastWifiSubmit=now;wifiSubmitSeen=true;
+  String ssid=server.arg("ssid"),password=server.arg("password");
+  if(ssid.length()<1||ssid.length()>32||password.length()<8||password.length()>63||
+     ssid.indexOf(char(0))>=0||password.indexOf(char(0))>=0){server.send(400,"text/plain","SSID/password tidak valid");return;}
+  StationConfig next={};next.magic=STATION_MAGIC;
+  ssid.toCharArray(next.ssid,sizeof(next.ssid));password.toCharArray(next.password,sizeof(next.password));
+  if(!validStation(next)){memset(&next,0,sizeof(next));server.send(400,"text/plain","Konfigurasi tidak valid");return;}
+  // A successful field ingest is the proof; never accept a plaintext LAN endpoint for this trial.
+  if(!String(TELEMETRY_URL).startsWith("https://")||ADI_RELAY_BENCH_TEST){memset(&next,0,sizeof(next));server.send(409,"text/plain","Uji memerlukan telemetry HTTPS aktif");return;}
+  candidateStation=next;memset(&next,0,sizeof(next));
+  trialQueued=true;trialQueuedAt=now;wifiMessage="Menunggu uji jaringan baru";
+  // Respond before changing the shared AP/STA radio channel.
+  server.sendHeader("Location","/wifi",true);server.send(303,"text/plain","");
 }
 void connectStation() {
-  if (!stationConfigured() || WiFi.status()==WL_CONNECTED) return;
-  lastWiFiAttemptAt=millis();
-  WiFi.begin(WIFI_SSID,WIFI_PASSWORD);
+  if(!stationConfigured()||WiFi.status()==WL_CONNECTED)return;
+  lastWiFiAttemptAt=millis();WiFi.begin(activeStation.ssid,activeStation.password);
+}
+void finishWifiTrial(bool verified) {
+  bool saved=verified&&saveStation(candidateStation);
+  portENTER_CRITICAL(&txMux);wifiTrialExpected[0]=0;wifiVerifiedGeneration=0;portEXIT_CRITICAL(&txMux);
+  trialActive=false;
+  if(saved){activeStation=candidateStation;wifiMessage="Berhasil: telemetry diterima dan konfigurasi baru disimpan";}
+  else{
+    wifiMessage=verified?"Gagal menyimpan konfigurasi; kembali ke jaringan sebelumnya":"Uji gagal atau timeout; kembali ke jaringan sebelumnya";
+    WiFi.disconnect(false);lastWiFiAttemptAt=millis()-WIFI_RETRY_MS;
+    if(stationConfigured())WiFi.begin(activeStation.ssid,activeStation.password);
+  }
+  memset(&candidateStation,0,sizeof(candidateStation));
+  WiFi.setAutoReconnect(true);
 }
 void maintainStation() {
-  if (!stationConfigured() || WiFi.status()==WL_CONNECTED) return;
-  if ((uint32_t)(millis()-lastWiFiAttemptAt)>=WIFI_RETRY_MS) {
-    WiFi.disconnect(false);
-    connectStation();
+  const uint32_t now=millis();
+  if(trialQueued && elapsed(now,trialQueuedAt,750)){
+    trialQueued=false;trialActive=true;trialAt=now;
+    WiFi.setAutoReconnect(false);WiFi.disconnect(false);
+    portENTER_CRITICAL(&txMux);
+    if(++wifiTrialGeneration==0)++wifiTrialGeneration;
+    trialGeneration=wifiTrialGeneration;wifiVerifiedGeneration=0;
+    memcpy(wifiTrialExpected,candidateStation.ssid,sizeof(wifiTrialExpected));
+    portEXIT_CRITICAL(&txMux);
+    WiFi.begin(candidateStation.ssid,candidateStation.password);
+    wifiMessage="Menguji koneksi dan pengiriman telemetry";
   }
+  if(trialActive){
+    uint32_t proof;portENTER_CRITICAL(&txMux);proof=wifiVerifiedGeneration;portEXIT_CRITICAL(&txMux);
+    if(proof==trialGeneration && WiFi.status()==WL_CONNECTED && WiFi.SSID()==candidateStation.ssid){finishWifiTrial(true);return;}
+    if(elapsed(now,trialAt,90000)){finishWifiTrial(false);return;}
+    return;
+  }
+  if(trialQueued||!stationConfigured()||WiFi.status()==WL_CONNECTED)return;
+  if(elapsed(now,lastWiFiAttemptAt,WIFI_RETRY_MS)){WiFi.disconnect(false);connectStation();}
 }
 // Only HTTPS (validated TLS chain) or explicit private IP LAN endpoints.
 // Credentials must never traverse plaintext public networks.
@@ -682,6 +798,12 @@ void pushTelemetry(const char* payload) {
   http.setConnectTimeout(HTTP_TIMEOUT_MS);
   http.setTimeout(HTTP_TIMEOUT_MS);
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  uint32_t trialProof=0;
+  char expected[33]={};
+  portENTER_CRITICAL(&txMux);
+  if(wifiTrialExpected[0]){trialProof=wifiTrialGeneration;memcpy(expected,wifiTrialExpected,sizeof(expected));}
+  portEXIT_CRITICAL(&txMux);
+  if(!tls||!expected[0]||WiFi.status()!=WL_CONNECTED||WiFi.SSID()!=expected)trialProof=0;
   const bool opened=tls ? http.begin(secure,url) : http.begin(plain,url);
   if(!opened) { recordPost(-102); return; }
   http.addHeader("Content-Type","application/json");
@@ -690,6 +812,11 @@ void pushTelemetry(const char* payload) {
   int status=http.POST(String(payload));
   http.end();
   recordPost(status);
+  if(status==201 && trialProof && WiFi.status()==WL_CONNECTED && WiFi.SSID()==expected){
+    portENTER_CRITICAL(&txMux);
+    if(wifiTrialGeneration==trialProof && wifiTrialExpected[0])wifiVerifiedGeneration=trialProof;
+    portEXIT_CRITICAL(&txMux);
+  }
 }
 // TLS command polling runs in the existing network worker, never on RS485 or WDI.
 void pollRemote() {
@@ -760,6 +887,8 @@ void setup() {
   if(esp_timer_create(&args,&heartbeatTimer)==ESP_OK)
     esp_timer_start_periodic(heartbeatTimer,100000);
 
+  loadStation();
+  WiFi.persistent(false); // Only commit our verified single NVS blob.
   WiFi.mode(diagnosticsConfigured()?WIFI_AP_STA:WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.setSleep(false);
@@ -768,6 +897,8 @@ void setup() {
 
   server.on("/",HTTP_GET,handleHome);
   server.on("/status",HTTP_GET,handleStatus);
+  server.on("/wifi",HTTP_GET,handleWifi);
+  server.on("/wifi",HTTP_POST,handleWifiPost);
   if(diagnosticsConfigured()) server.begin();
 
   if(JRAIOT_REMOTE_ENABLED && ADI_AUTO_SAMPLE && !ADI_RELAY_BENCH_TEST){
