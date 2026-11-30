@@ -1763,3 +1763,11 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 /* Admin engineering shortcut belongs with the account actions. */
 .app-shell .sidebar-control-link {display:flex;align-items:center;justify-content:flex-start;gap:9px;width:100%;margin:0;padding:12px;border-radius:10px;box-sizing:border-box;text-decoration:none;min-height:44px;}
 .app-shell .sidebar-control-link:focus-visible {outline:2px solid #a5e4c4;outline-offset:2px;}
+
+/* Keep the engineering shortcut in normal flow, including narrow screens. */
+.app-shell .control-panel-shortcut {display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;}
+.app-shell .control-panel-shortcut-copy {flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:10px;}
+.app-shell .control-panel-shortcut-copy .panel-heading,.app-shell .control-panel-shortcut-copy .muted {margin:0;}
+.app-shell .control-panel-shortcut-link {display:inline-flex;position:static;align-items:center;justify-content:center;gap:8px;flex:0 0 auto;min-height:44px;max-width:100%;box-sizing:border-box;margin:0;text-decoration:none;white-space:normal;text-align:center;}
+.app-shell .control-panel-shortcut-link svg {flex:none;}
+@media(max-width:600px){.app-shell .control-panel-shortcut{align-items:stretch;flex-direction:column;gap:16px;}.app-shell .control-panel-shortcut-copy{flex:0 1 auto;}.app-shell .control-panel-shortcut-link{width:100%;}}

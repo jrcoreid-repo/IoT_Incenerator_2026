@@ -730,7 +730,10 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
             </div>
             <p className="data-origin-note">DO1 hanya mengendalikan suplai Winsen melalui COM–NC, bukan pembakaran. Perintah daya berbeda dari hasil pengukuran tegangan. Data gas berkala bukan pengganti pemantauan keselamatan kontinu.</p>
           </section>
-          <div className="panel full-span settings-panel"><div className="panel-heading"><div><p className="section-kicker">Engineering · Admin</p><h2>JRAIoT Control Panel</h2></div><Cpu size={22}/></div><p className="muted">Kontrol I/O, konfirmasi perintah, diagnostik jaringan dan firmware.</p><a className="primary-button" href="/admin/control-panel">Buka Control Panel</a></div>
+          <section className="panel full-span settings-panel control-panel-shortcut" aria-label="JRAIoT Control Panel">
+            <div className="control-panel-shortcut-copy"><div className="panel-heading"><div><p className="section-kicker">Engineering · Admin</p><h2>JRAIoT Control Panel</h2></div></div><p className="muted">Kontrol I/O, konfirmasi perintah, diagnostik jaringan dan firmware.</p></div>
+            <a className="primary-button control-panel-shortcut-link" href="/admin/control-panel"><Cpu size={17} aria-hidden="true"/> Buka Control Panel</a>
+          </section>
           <div className="panel full-span settings-panel"><div className="panel-heading"><div><p className="section-kicker">Khusus pengelola</p><h2>Ambang analisis proses</h2></div><Settings size={22} /></div>
             <p className="muted">Perubahan ambang disimpan di server dan berlaku untuk semua Operator. Batas ini hanya digunakan untuk pemantauan, bukan standar emisi resmi atau pengendali mesin.</p>
             <div className="settings-grid">{thresholdKeys.map(key => <label key={key}>{thresholdLabels[key]}
