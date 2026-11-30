@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
 import { createServer as createHttpServer } from "node:http";
-import { createHmac } from "node:crypto";
+import { createHmac,scryptSync } from "node:crypto";
 import { resolve } from "node:path";
 import { once } from "node:events";
 
@@ -53,6 +53,8 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
   const ingestKey = "integration-telemetry-ingest-token-long-enough";
   const remoteKey = "integration-independent-remote-key-long-enough";
   const remoteDevice = "JRAIoT-test";
+  const engineerId="integration-engineer",engineerPassword="IndependentEngineeringStrongPassword2026!",engineerSalt="ab".repeat(16);
+  const engineerHash=scryptSync(engineerPassword,Buffer.from(engineerSalt,"hex"),64).toString("hex");
 
   // Mock the small subset of Upstash REST commands used by this integration.
   const counters = new Map();
@@ -190,6 +192,7 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
       SESSION_SECRET: secret,
       TELEMETRY_INGEST_KEY: ingestKey,
       JRAIOT_REMOTE_ENABLED:"1",JRAIOT_REMOTE_DEVICE_ID:remoteDevice,JRAIOT_REMOTE_KEY:remoteKey,
+      JRAIOT_ENGINEER_ID:engineerId,JRAIOT_ENGINEER_SALT:engineerSalt,JRAIOT_ENGINEER_HASH:engineerHash,
       UPSTASH_REDIS_REST_URL: "http://127.0.0.1:" + redisPort,
       UPSTASH_REDIS_REST_TOKEN: "integration-redis-secret"
     }
@@ -285,25 +288,42 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
     assert.equal(adminBody.redirectTo, "/admin");
     const adminCookie = findCookie(adminLogin);
     // Remote path: separate credentials, boot-bound one-time command, acknowledgment.
+    const lockedPage=await request("/admin/control-panel",{headers:{cookie:adminCookie}});
+    assert.equal(lockedPage.status,200);
+    assert.match(await lockedPage.text(),/Engineering Access/);
+    assert.equal((await request("/api/jraiot/admin",{headers:{cookie:adminCookie}})).status,403);
+    assert.equal((await jsonRequest("/api/jraiot/admin","POST",{action:"on",password:engineerPassword},adminCookie)).status,403);
+    assert.equal((await jsonRequest("/api/jraiot/engineering","POST",{id:engineerId,password:adminPassword},adminCookie)).status,401);
+    assert.equal((await request("/api/jraiot/engineering",{method:"POST",headers:{cookie:adminCookie,"Content-Type":"application/json","Sec-Fetch-Site":"cross-site"},body:JSON.stringify({id:engineerId,password:engineerPassword})})).status,403);
+    const unlock=await jsonRequest("/api/jraiot/engineering","POST",{id:engineerId,password:engineerPassword},adminCookie);
+    assert.equal(unlock.status,200);
+    const engineeringHeader=unlock.headers.get("set-cookie")??"";
+    assert.match(engineeringHeader,/jr_engineering=/);assert.match(engineeringHeader,/httponly/i);assert.match(engineeringHeader,/samesite=strict/i);
+    const engineeringCookie=engineeringHeader.split(";")[0];
+    const consoleCookie=adminCookie+"; "+engineeringCookie;
+    const otherAdmin=await jsonRequest("/api/login","POST",{username:adminName,password:adminPassword});
+    assert.equal((await request("/api/jraiot/admin",{headers:{cookie:findCookie(otherAdmin)+"; "+engineeringCookie}})).status,403);
+    assert.equal((await request("/admin/control-panel",{headers:{cookie:consoleCookie}})).status,200);
     const remoteBoot="a".repeat(32);
     const remotePoll=(ack="-",result="none",boot=remoteBoot,device=remoteDevice)=>request("/api/jraiot/device",{method:"POST",headers:{Authorization:"Bearer "+remoteKey,"Content-Type":"text/plain"},body:[device,boot,ack,result,"auto","1","0"].join("|")});
-    const sendRemote=(action,password=adminPassword)=>jsonRequest("/api/jraiot/admin","POST",{action,password},adminCookie);
+    const sendRemote=(action,password=engineerPassword)=>jsonRequest("/api/jraiot/admin","POST",{action,password},consoleCookie);
     assert.equal((await sendRemote("on")).status,409);
     assert.equal((await remotePoll("-","none",remoteBoot,"wrong-device")).status,400);
     assert.equal((await remotePoll()).status,204);
     const extendedPoll=await request("/api/jraiot/device",{method:"POST",headers:{Authorization:"Bearer "+remoteKey,"Content-Type":"text/plain"},body:[remoteDevice,remoteBoot,"-","none","auto","1","0","1.1.1","1234","-72","182","204","120000"].join("|")});
     assert.equal(extendedPoll.status,204);
-    const metricsResponse=await request("/api/jraiot/admin",{headers:{cookie:adminCookie}});
+    const metricsResponse=await request("/api/jraiot/admin",{headers:{cookie:consoleCookie}});
     const metrics=(await metricsResponse.json()).state.metrics;
     assert.equal(metrics.httpMs,182);assert.equal(metrics.rssiDbm,-72);assert.equal(metrics.firmware,"1.1.1");
     const ioPoll=async(values)=>request("/api/jraiot/device",{method:"POST",headers:{Authorization:"Bearer "+remoteKey,"Content-Type":"text/plain"},body:[remoteDevice,remoteBoot,"-","none","auto","1","0","1.1.1","1234","-72","182","204","120000",...values].join("|")});
     assert.equal((await ioPoll(["0","1","1234","900"])).status,204);
-    const ioRead=await request("/api/jraiot/admin",{headers:{cookie:adminCookie}});
+    const ioRead=await request("/api/jraiot/admin",{headers:{cookie:consoleCookie}});
     assert.deepEqual((await ioRead.json()).state.io,{do2Coil:false,di1Raw:1,ai1Raw:1234,ai1MilliVolts:900});
     assert.equal((await ioPoll(["0","0","4096","900"])).status,400);
     assert.equal((await ioPoll(["-","-","-","-"])).status,204);
     assert.equal((await sendRemote("off")).status,409);
     assert.equal((await sendRemote("on","wrong")).status,401);
+    assert.equal((await sendRemote("on",adminPassword)).status,401);
     assert.equal((await request("/api/jraiot/admin",{method:"POST",headers:{cookie:adminCookie,"Content-Type":"application/json","Sec-Fetch-Site":"cross-site"},body:JSON.stringify({action:"on",password:adminPassword})})).status,403);
     const queued=await sendRemote("on");assert.equal(queued.status,200);
     const {id:commandId}=await queued.json();
@@ -312,10 +332,12 @@ test("role-based admin/operator flow, persistent account actions, shared limits 
     assert.match(await cmd.text(),new RegExp("^"+commandId+"\\|"+remoteBoot+"\\|[0-9]+\\|on\\|300$"));
     assert.equal((await remotePoll()).status,204);
     assert.equal((await remotePoll(commandId,"applied")).status,204);
-    const remoteRead=await request("/api/jraiot/admin",{headers:{cookie:adminCookie}});
+    const remoteRead=await request("/api/jraiot/admin",{headers:{cookie:consoleCookie}});
     assert.equal(remoteRead.status,200);const remoteState=(await remoteRead.json()).state;assert.equal(remoteState.ack,commandId);assert.ok(remoteState.ackAt>=remoteState.deliveredAt);assert.equal(remoteState.deliveredId,commandId);
     assert.equal((await sendRemote("auto")).status,200);
     assert.equal((await remotePoll("-","none","b".repeat(32))).status,204);
+    assert.equal((await request("/api/jraiot/engineering",{method:"DELETE",headers:{cookie:consoleCookie}})).status,200);
+    assert.equal((await request("/api/jraiot/admin",{headers:{cookie:consoleCookie}})).status,403);
 
     redirectTo(await request("/", { headers: { cookie: adminCookie } }), "/admin");
     redirectTo(await request("/login", { headers: { cookie: adminCookie } }), "/admin");

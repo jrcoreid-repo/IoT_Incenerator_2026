@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { trustedAuthRequest } from "@/lib/request-security";
+import { currentSession } from "@/lib/current-session";
+import { ENGINEERING_COOKIE,engineeringCookieOptions,revokeEngineeringGrant } from "@/lib/jraiot-engineering";
 
 export async function POST(request: Request) {
   if (!trustedAuthRequest(request)) {
@@ -8,7 +10,10 @@ export async function POST(request: Request) {
       headers: { "Cache-Control": "private, no-store, max-age=0" }
     });
   }
-  const response = NextResponse.json({ ok: true }, {
+  let revoked=true;
+  try{await revokeEngineeringGrant(await currentSession());}catch{revoked=false;}
+  const response = NextResponse.json(revoked?{ok:true}:{message:"Sesi browser dihapus; pencabutan sesi engineering belum terkonfirmasi."}, {
+    status:revoked?200:503,
     headers: { "Cache-Control": "private, no-store, max-age=0" }
   });
   response.cookies.set("jr_admin", "", {
@@ -19,5 +24,6 @@ export async function POST(request: Request) {
     maxAge: 0,
     priority: "high"
   });
+  response.cookies.set(ENGINEERING_COOKIE,"",{...engineeringCookieOptions,maxAge:0});
   return response;
 }
