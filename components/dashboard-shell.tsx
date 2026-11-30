@@ -482,10 +482,10 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
             return <button key={item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}><Icon size={18} />{item.label}</button>;
           })}
         </nav>
-        {isAdmin && <a href="/admin/control-panel" className="primary-button" style={{display:"flex",alignItems:"center",gap:8,margin:"8px 12px"}}><Cpu size={18}/>Control Panel</a>}
         <div className="sidebar-footer">
           <div className="mini-status"><span className={fresh && !webIssue ? "status-dot" : "offline-dot"} /> {connectionLabel}</div>
           <div className="account-role-meta"><ShieldCheck size={15} /><span>{isAdmin ? "ADMIN" : "USER · OPERATOR"}<small>{username}</small></span></div>
+          {isAdmin && <a href="/admin/control-panel" className="primary-button sidebar-control-link"><Cpu size={17}/>Control Panel</a>}
           <button className="logout-button" onClick={logout}><LogOut size={17} /> Keluar</button>
           {logoutError && <p className="logout-error" role="alert">{logoutError}</p>}
         </div>

@@ -1759,3 +1759,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 .app-shell.telemetry-offline :is(.hero-temperature-mini,.hero-gas-mini,.sensor-card) {background:#fff0c8!important;border-color:#c99839!important;}
 .app-shell.telemetry-offline :is(.hero-temperature-mini,.hero-gas-mini,.sensor-card) :is(strong,.metric-value) {color:#77501b!important;}
 
+
+/* Admin engineering shortcut belongs with the account actions. */
+.app-shell .sidebar-control-link {display:flex;align-items:center;justify-content:flex-start;gap:9px;width:100%;margin:0;padding:12px;border-radius:10px;box-sizing:border-box;text-decoration:none;min-height:44px;}
+.app-shell .sidebar-control-link:focus-visible {outline:2px solid #a5e4c4;outline-offset:2px;}
