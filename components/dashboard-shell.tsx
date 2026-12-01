@@ -8,6 +8,7 @@ import IncineratorVisual from "@/components/incinerator-visual";
 import { GasUpdateMeta } from "@/components/gas-update-meta";
 import VisionMonitor from "@/components/vision-monitor";
 import { TelemetryTrendChart } from "@/components/telemetry-trend-chart";
+import { CombinedHistoryChart } from "@/components/combined-history-chart";
 import { ArchiveCoverage, type PlotGap } from "@/lib/archive-chart-sampler";
 import { buildTrendPlot, buildGasHistoryPlot } from "@/lib/history-plot";
 import type { GasSample, GasHistoryPoint, Telemetry, TelemetryResponse, SensorKey } from "@/lib/telemetry";
@@ -648,6 +649,9 @@ export default function DashboardShell({ mode = "admin", username = "" }: { mode
            <div className="panel full-span history-plot"><div className="panel-heading"><div><p className="section-kicker">JrAI Model</p><h2>Perkiraan risiko furan</h2></div><span className="chip">0–100</span></div>
              {showArchiveChart && archiveDomain ? <TelemetryTrendChart data={archiveChartData} gaps={archiveGaps} keys={["furanTrend"]} range={archiveDomain} yMax={100}/> : <p className="no-data">Belum ada rekaman untuk ditampilkan.</p>}
            </div>
+            <div className="panel full-span history-plot combined-panel"><div className="panel-heading"><div><p className="section-kicker">Analisis lintas parameter</p><h2>Ringkasan Semua Grafik</h2></div><span className="chip">8 PARAMETER</span></div>
+              {archiveDomain ? <CombinedHistoryChart data={archiveChartData} gasData={gasChartData} gaps={archiveGaps} range={archiveDomain} disabled={archiveBusy||!!archiveError||!!archiveRange.error}/> : <p className="no-data">Belum ada riwayat untuk diringkas.</p>}
+            </div>
            </section>}
 
         {tab === "ai" && <section className="page-grid">

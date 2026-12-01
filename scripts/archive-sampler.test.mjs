@@ -226,3 +226,24 @@ test("strong gas smoothing cannot cross gaps, device or measurement mode changes
   assert.equal(rows.find(r=>r.timeMs===base+3*60000).coTrend,1000);
   assert.equal(rows.find(r=>r.timeMs===base+6*60000).coTrend,0);
 });
+
+const combinedSource=readFileSync(new URL("../lib/combined-history-plot.ts",import.meta.url),"utf8");
+const combinedJs=ts.transpileModule(combinedSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const {laneSegments,laneScale}=await import("data:text/javascript;base64,"+Buffer.from(combinedJs).toString("base64"));
+test("combined lanes preserve separate timestamps, nulls and gap boundaries",()=>{
+ const rows=[{timeMs:0,coTrend:0},{timeMs:10,coTrend:5},{timeMs:20,coTrend:9},{timeMs:30,coTrend:null},{timeMs:40,coTrend:3}];
+ const gaps=[{from:11,to:19,keys:["coTrend"],kind:"connection",long:true}];
+ const before=JSON.stringify(rows);
+ const result=laneSegments(rows,"coTrend",gaps,[0,40]);
+ assert.deepEqual(result.map(s=>s.map(p=>p.time)),[[0,10],[20],[40]]);
+ assert.deepEqual(laneSegments(rows,"coTrend",gaps,[10,20]).map(s=>s.map(p=>p.time)),[[10],[20]]);
+ assert.equal(JSON.stringify(rows),before);
+});
+test("combined scales are independent, non-degenerate and include all finite values",()=>{
+ assert.deepEqual(laneScale([],"bounded"),[0,100]);
+ assert.deepEqual(laneScale([],"gas"),[0,1]);
+ for(const [kind,values] of [["temperature",[27,27]],["temperature",[-12,900]],["gas",[0,0]],["gas",[0,65000]],["bounded",[0,100]]]){
+  const [a,b]=laneScale([values.map((value,time)=>({time,value}))],kind);
+  assert.ok(b>a);assert.ok(values.every(v=>v>=a&&v<=b));
+ }
+});

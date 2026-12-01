@@ -1771,3 +1771,12 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 .app-shell .control-panel-shortcut-link {display:inline-flex;position:static;align-items:center;justify-content:center;gap:8px;flex:0 0 auto;min-height:44px;max-width:100%;box-sizing:border-box;margin:0;text-decoration:none;white-space:normal;text-align:center;}
 .app-shell .control-panel-shortcut-link svg {flex:none;}
 @media(max-width:600px){.app-shell .control-panel-shortcut{align-items:stretch;flex-direction:column;gap:16px;}.app-shell .control-panel-shortcut-copy{flex:0 1 auto;}.app-shell .control-panel-shortcut-link{width:100%;}}
+
+/* Single SVG shared by display and PNG export. */
+.combined-panel{min-width:0;max-width:100%}
+.combined-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:8px 0 16px}
+.combined-toolbar .muted{margin:0;flex:1 1 280px}
+.combined-toolbar button{flex:none}
+.combined-scroll{width:100%;max-width:100%;overflow-x:auto;border:1px solid #dbe6dc;border-radius:12px;background:#fff}
+.combined-scroll svg{display:block;width:100%;min-width:760px;height:auto}
+@media(max-width:600px){.combined-toolbar button{width:100%;justify-content:center}}
