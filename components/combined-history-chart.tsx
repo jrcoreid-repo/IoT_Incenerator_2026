@@ -37,14 +37,15 @@ export function CombinedHistoryChart({data,gasData,gaps,range,disabled=false}:{d
  async function download(){
   if(!ref.current||busy||disabled)return;
   setBusy(true);setError("");
-  let sourceUrl="",downloadUrl="";
+  let downloadUrl="";
   try{
    const svg=ref.current.cloneNode(true) as SVGSVGElement;
    svg.querySelectorAll("[data-interaction]").forEach(n=>n.remove());
    svg.setAttribute("xmlns","http://www.w3.org/2000/svg");
    svg.setAttribute("width",String(W));svg.setAttribute("height",String(H));
    const source=new XMLSerializer().serializeToString(svg);
-   sourceUrl=URL.createObjectURL(new Blob([source],{type:"image/svg+xml;charset=utf-8"}));
+   // Existing production CSP permits data: images; no blob: img-src exception needed.
+   const sourceUrl="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(source);
    const img=new Image();
    await new Promise<void>((resolve,reject)=>{img.onload=()=>resolve();img.onerror=()=>reject(new Error("Grafik tidak dapat dirender."));img.src=sourceUrl;});
    const canvas=document.createElement("canvas");canvas.width=W*2;canvas.height=H*2;
@@ -58,7 +59,7 @@ export function CombinedHistoryChart({data,gasData,gaps,range,disabled=false}:{d
    document.body.appendChild(a);a.click();a.remove();
    const savedUrl=downloadUrl;window.setTimeout(()=>URL.revokeObjectURL(savedUrl),30000);downloadUrl="";
   }catch(e){setError(e instanceof Error?e.message:"Gagal mengunduh PNG.");}
-  finally{if(sourceUrl)URL.revokeObjectURL(sourceUrl);if(downloadUrl)URL.revokeObjectURL(downloadUrl);setBusy(false);}
+  finally{if(downloadUrl)URL.revokeObjectURL(downloadUrl);setBusy(false);}
  }
  return <div className="combined-history">
   <div className="combined-toolbar"><p className="muted">8 parameter · Satu garis waktu (WIB) · Skala Y terpisah · Geser grafik pada layar kecil.</p><button className="primary-button archive-action" type="button" onClick={()=>void download()} disabled={busy||disabled}><Download size={16}/>{busy?"Menyusun PNG...":"Unduh grafik PNG"}</button></div>
