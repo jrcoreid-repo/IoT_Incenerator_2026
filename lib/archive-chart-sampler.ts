@@ -3,6 +3,7 @@ import type { GasHistoryPoint, Telemetry } from "./telemetry";
 // Preserve every reading during a short test. After 300 records, thin
 // chronologically in a bounded, deterministic single pass (no second Redis scan).
 export const MAX_CHART_POINTS = 300;
+export const MAX_GAS_CHART_POINTS = 1500;
 
 
 export const SENSOR_BRIDGE_MS=180_000, GAS_BRIDGE_MS=900_000;
@@ -117,7 +118,10 @@ export class ArchiveChartSampler {
   private stride = 1;
   private count = 0;
   private latest: IndexedReading | null = null;
-  private gasSamples: GasHistoryPoint[]=[];
+  private gasSamples:{index:number;sample:GasHistoryPoint}[]=[];
+  private gasCount=0;
+  private gasStride=1;
+  private gasLatest:{index:number;sample:GasHistoryPoint}|null=null;
   private gasLast=new Map<string,string>();
   private coverage:ArchiveCoverage;
   constructor(transitionTemp=90){this.coverage=new ArchiveCoverage(transitionTemp);}
@@ -129,8 +133,15 @@ export class ArchiveChartSampler {
     const sample=reading.gasSampling?.lastSample;
     if(sample && sample.measuredAt>(this.gasLast.get(reading.deviceId)??"")){
       this.gasLast.set(reading.deviceId,sample.measuredAt);
-      this.gasSamples.push({...sample,deviceId:reading.deviceId});
-      if(this.gasSamples.length>1500) this.gasSamples.shift();
+      // Preserve chronological coverage across the whole selected range.
+      // Never evict the oldest part of a busy recording to retain only the tail.
+      const entry={index:this.gasCount++,sample:{...sample,deviceId:reading.deviceId}};
+      this.gasLatest=entry;
+      if(entry.index%this.gasStride===0)this.gasSamples.push(entry);
+      if(this.gasSamples.length>MAX_GAS_CHART_POINTS){
+        this.gasStride*=2;
+        this.gasSamples=this.gasSamples.filter(p=>p.index%this.gasStride===0);
+      }
     }
     if (entry.index % this.stride === 0) this.points.push(entry);
     if (this.points.length > MAX_CHART_POINTS) {
@@ -147,9 +158,14 @@ export class ArchiveChartSampler {
       if (result.length >= MAX_CHART_POINTS) result.pop();
       result.push(last);
     }
+    const gas=[...this.gasSamples];
+    if(this.gasLatest&&gas.at(-1)?.index!==this.gasLatest.index){
+      if(gas.length>=MAX_GAS_CHART_POINTS)gas.pop();
+      gas.push(this.gasLatest);
+    }
     return {
       history: result.map(point => point.reading),
-      gasSamples: this.gasSamples,
+      gasSamples: gas.map(p=>p.sample),
       gaps:this.coverage.finish(fromMs,toMs),
       total: this.count,
       // Spacing is an approximate sampling stride, not a fixed time bucket.

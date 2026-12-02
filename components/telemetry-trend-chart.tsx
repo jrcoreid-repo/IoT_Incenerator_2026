@@ -27,7 +27,11 @@ export function TelemetryTrendChart({data,gaps,keys,range,live=false,yMax}:{
   const rows=useMemo(()=>maskPlotGaps(data,gaps,keys,domain),[data,gaps,keys,domain[0],domain[1]]);
   const bands=useMemo(()=>chartGapBands(gaps,keys,domain),[gaps,keys,domain[0],domain[1]]);
   const labels=[...new Map(bands.map(g=>[bandLabel(g)+color(g),g])).values()];
-  const count=Object.fromEntries(keys.map(k=>[k,rows.filter(p=>typeof p[k]==="number").length]));
+  // Recharts does not draw a line for a singleton between null gaps.
+  // Show those genuine observations even when the full chart has many points.
+  const isolated=useMemo(()=>Object.fromEntries(keys.map(k=>[k,new Set(rows.filter((p,i)=>
+    typeof p[k]==="number"&&Number.isFinite(p[k])&&typeof rows[i-1]?.[k]!=="number"&&typeof rows[i+1]?.[k]!=="number"
+  ).map(p=>p.timeMs))])),[keys,rows]);
   return <>
     <div className={"chart-wrap "+(live?"":"history-chart")}>
       <ResponsiveContainer width="100%" height="100%">
@@ -44,7 +48,7 @@ export function TelemetryTrendChart({data,gaps,keys,range,live=false,yMax}:{
             return value.toLocaleString("id-ID",{maximumFractionDigits:gasOnly?0:1})+(gasOnly?" (tren)":estimated?" (perkiraan)":"");
           }}/>
           <Legend iconType="plainline" wrapperStyle={{fontSize:12,paddingTop:8}}/>
-          {keys.map(k=>{const s=SERIES[k];return <Line key={k} type="monotone" dataKey={k} name={s.name} stroke={s.color} unit={s.unit} strokeWidth={2.7} dot={count[k]===1?{r:4}:false} connectNulls={false} isAnimationActive={false}/>;})}
+          {keys.map(k=>{const s=SERIES[k];return <Line key={k} type="monotone" dataKey={k} name={s.name} stroke={s.color} unit={s.unit} strokeWidth={2.7} dot={({cx,cy,payload,index}: {cx?:number;cy?:number;payload?:PlotRow;index?:number})=>{const show=payload&&isolated[k]?.has(payload.timeMs)&&Number.isFinite(cx)&&Number.isFinite(cy);return <circle key={index} cx={cx??0} cy={cy??0} r={show?3.5:0} fill={s.color} stroke="#fff" strokeWidth={show?1:0}/>;}} connectNulls={false} isAnimationActive={false}/>;})}
         </LineChart>
       </ResponsiveContainer>
     </div>
