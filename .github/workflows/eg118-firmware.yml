@@ -1,0 +1,47 @@
+name: EG118 Firmware Compile
+on:
+  push:
+    branches: [design/minimal-operator-2026]
+    paths:
+      - 'firmware/eg118_field_v1_0_0/**'
+      - 'firmware/eg118_field_v1_1_0/**'
+      - 'firmware/jraiot_v1_1_1/**'
+      - '.github/workflows/eg118-firmware.yml'
+  pull_request:
+    paths:
+      - 'firmware/eg118_field_v1_0_0/**'
+      - 'firmware/eg118_field_v1_1_0/**'
+      - 'firmware/jraiot_v1_1_1/**'
+      - '.github/workflows/eg118-firmware.yml'
+jobs:
+  arduino-esp32s3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 board core
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Create local placeholder config (NO secrets)
+        run: cp firmware/eg118_field_v1_0_0/config.example.h firmware/eg118_field_v1_0_0/config.h
+      - name: Compile for ESP32-S3
+        run: arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/eg118_field_v1_0_0
+      - name: Compile adaptive candidate (legacy and auto modes)
+        run: |
+          cp firmware/eg118_field_v1_1_0/config.example.h firmware/eg118_field_v1_1_0/config.h
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/eg118_field_v1_1_0
+          sed -i 's/#define ADI_AUTO_SAMPLE 0/#define ADI_AUTO_SAMPLE 1/' firmware/eg118_field_v1_1_0/config.h
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/eg118_field_v1_1_0
+          arduino-cli compile --fqbn esp32:esp32:esp32 firmware/eg118_field_v1_1_0
+          sed -i 's/#define ADI_AUTO_SAMPLE_ALWAYS 0/#define ADI_AUTO_SAMPLE_ALWAYS 1/' firmware/eg118_field_v1_1_0/config.h
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/eg118_field_v1_1_0
+          arduino-cli compile --fqbn esp32:esp32:esp32 firmware/eg118_field_v1_1_0
+      - name: Compile JRAIoT remote candidate
+        run: |
+          cp firmware/jraiot_v1_1_1/config.example.h firmware/jraiot_v1_1_1/config.h
+          sed -i 's/#define ADI_AUTO_SAMPLE 0/#define ADI_AUTO_SAMPLE 1/;s/#define ADI_AUTO_SAMPLE_ALWAYS 0/#define ADI_AUTO_SAMPLE_ALWAYS 1/;s/#define JRAIOT_REMOTE_ENABLED 0/#define JRAIOT_REMOTE_ENABLED 1/' firmware/jraiot_v1_1_1/config.h
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/jraiot_v1_1_1
+          arduino-cli compile --fqbn esp32:esp32:esp32 firmware/jraiot_v1_1_1
