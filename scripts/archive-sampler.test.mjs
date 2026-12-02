@@ -252,7 +252,7 @@ test("busy gas archive retains earliest and latest observations across the entir
  const {MAX_GAS_CHART_POINTS}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
  const sampler=new ArchiveChartSampler();
  const base=1794232800000;
- for(let i=0;i<4001;i++){
+ for(let i=0;i<MAX_GAS_CHART_POINTS+1;i++){
   const measuredAt=new Date(base+i*60000).toISOString();
   const row={...gasPoint(i,null),receivedAt:measuredAt,gasSampling:{state:"resting",lastSample:{co:i,h2:0,voc:0,sampleCount:20,measuredAt}}};
   sampler.add(row);sampler.add({...row,receivedAt:new Date(base+i*60000+10000).toISOString()});
@@ -260,7 +260,19 @@ test("busy gas archive retains earliest and latest observations across the entir
  const out=sampler.finish();
  assert.ok(out.gasSamples.length<=MAX_GAS_CHART_POINTS);
  assert.equal(out.gasSamples[0].co,0);
- assert.equal(out.gasSamples.at(-1).co,4000);
+ assert.equal(out.gasSamples.at(-1).co,MAX_GAS_CHART_POINTS);
  assert.ok(out.gasSamples.some(p=>p.co>100&&p.co<1000));
  assert.ok(out.gasSamples.every((p,i)=>i===0||p.measuredAt>out.gasSamples[i-1].measuredAt));
+});
+
+test("observed 2393 gas samples retain every original timestamp without thinning",()=>{
+ const sampler=new ArchiveChartSampler();
+ const base=1794232800000;
+ for(let i=0;i<2393;i++){
+  const measuredAt=new Date(base+i*60000).toISOString();
+  sampler.add({...gasPoint(i,null),receivedAt:measuredAt,gasSampling:{state:"sampling",lastSample:{co:i%1000,h2:0,voc:0,sampleCount:20,measuredAt}}});
+ }
+ const out=sampler.finish();
+ assert.equal(out.gasSamples.length,2393);
+ assert.ok(out.gasSamples.every((p,i)=>Date.parse(p.measuredAt)===base+i*60000));
 });

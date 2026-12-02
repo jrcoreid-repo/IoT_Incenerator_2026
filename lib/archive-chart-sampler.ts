@@ -3,7 +3,10 @@ import type { GasHistoryPoint, Telemetry } from "./telemetry";
 // Preserve every reading during a short test. After 300 records, thin
 // chronologically in a bounded, deterministic single pass (no second Redis scan).
 export const MAX_CHART_POINTS = 300;
-export const MAX_GAS_CHART_POINTS = 1500;
+// Observed alarm-hold operation can yield one completed sample per minute.
+// Seven days at that cadence is 10,080 samples. Retain those observations
+// before applying the bounded whole-range fallback for unusually dense data.
+export const MAX_GAS_CHART_POINTS = 12000;
 
 
 export const SENSOR_BRIDGE_MS=180_000, GAS_BRIDGE_MS=900_000;
