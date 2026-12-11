@@ -1,57 +1,96 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import { Activity, CameraOff, Clock3, Eye, Info, Radio, VideoOff } from "lucide-react";
 
-const visionMetrics = [
-  { label: "Luas segmentasi asap", value: "—", detail: "Persentase area mask pada area pengamatan", icon: Activity },
-  { label: "Tingkat deteksi AI", value: "—", detail: "Confidence deteksi YOLO", icon: Eye },
-  { label: "Update terakhir", value: "—", detail: "Waktu hasil analisis diterima", icon: Clock3 }
-];
+type TestImage = { source: "test"; receivedAt: string; jpegBase64: string };
 
-// V0.1 design only: keep every measurement unavailable until a real
-// inference result is received. No synthetic percentages or timestamps.
 export default function VisionMonitor() {
+  const [latest, setLatest] = useState<TestImage | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [now, setNow] = useState(0);
+
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const controller = new AbortController();
+    async function poll() {
+      try {
+        const response = await fetch("/api/vision/test", { cache: "no-store", signal: controller.signal });
+        if (stopped) return;
+        if (response.status === 401 || response.status === 403) {
+          setLatest(null);
+          setFailed(true);
+          return;
+        }
+        if (!response.ok) throw new Error("VISION_READ");
+        const data = await response.json() as { latest: TestImage | null };
+        if (!stopped) { setLatest(data.latest); setFailed(false); }
+      } catch {
+        if (!stopped) setFailed(true);
+      } finally {
+        if (!stopped) { setNow(Date.now()); timer = setTimeout(poll, 10000); }
+      }
+    }
+    void poll();
+    return () => { stopped = true; clearTimeout(timer); controller.abort(); };
+  }, []);
+
+  const stale = failed || !!latest && now - Date.parse(latest.receivedAt) > 120000;
+  const lastUpdate = latest ? new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta", dateStyle: "short", timeStyle: "medium"
+  }).format(new Date(latest.receivedAt)) + " WIB" : "—";
+  const metrics = [
+    { label: "Area asap", value: "—", detail: "Bagian gambar yang terdeteksi sebagai asap", icon: Activity },
+    { label: "Tingkat keyakinan AI", value: "—", detail: "Seberapa yakin sistem mengenali asap", icon: Eye },
+    { label: "Update terakhir", value: lastUpdate, detail: "Waktu gambar uji diterima", icon: Clock3 }
+  ];
+
   return (
     <section className="vision-page" aria-label="Pantauan visual asap cerobong">
       <header className="vision-intro">
         <div>
           <p className="section-kicker">JRAIoT VISION</p>
           <h2>Pantauan Asap Cerobong</h2>
-          <p>Pantauan gambar dan hasil segmentasi AI.</p>
+          <p>Pantauan gambar dan hasil deteksi asap.</p>
         </div>
-        <span className="vision-stage-badge"><span className="vision-stage-dot" /> DALAM PERSIAPAN</span>
+        <span className="vision-stage-badge"><span className="vision-stage-dot" /> MODE UJI GAMBAR</span>
       </header>
-
       <div className="vision-layout">
         <section className="vision-video-panel" aria-label="Gambar terbaru cerobong">
           <div className="vision-video-top">
-            <div className="vision-camera-name"><span className="vision-camera-icon"><VideoOff size={16} /></span><span>CAM 01 <small>·</small> CEROBONG</span></div>
-            <span className="vision-offline-label"><span /> BELUM TERHUBUNG</span>
+            <div className="vision-camera-name"><span className="vision-camera-icon"><VideoOff size={16} /></span><span>CAM 01 <small>·</small> UJI GAMBAR</span></div>
+            <span className="vision-offline-label"><span /> {stale ? "DATA TIDAK TERBARU" : latest ? "GAMBAR UJI DITERIMA" : "MENUNGGU GAMBAR"}</span>
           </div>
-          <div className="vision-video-center">
-            <div className="vision-camera-placeholder"><CameraOff size={33} strokeWidth={1.65}/></div>
-            <h3>Belum ada gambar</h3>
-            <p>Gambar terbaru akan tampil setelah server vision menerima gambar.</p>
-          </div>
+          {latest ? (
+            <img src={"data:image/jpeg;base64," + latest.jpegBase64} alt="Gambar uji terakhir dari laptop, bukan kamera langsung" style={{ width: "100%", maxHeight: 480, objectFit: "contain" }} />
+          ) : (
+            <div className="vision-video-center">
+              <div className="vision-camera-placeholder"><CameraOff size={33} strokeWidth={1.65}/></div>
+              <h3>Belum ada gambar</h3>
+              <p>Gambar terbaru akan tampil setelah laptop mengirim gambar uji.</p>
+            </div>
+          )}
           <div className="vision-video-bottom">
-            <span><Radio size={14} /> MENUNGGU GAMBAR</span>
+            <span><Radio size={14} /> {stale ? "BELUM ADA PEMBARUAN" : latest ? "FOTO UJI · BUKAN LIVE" : "MENUNGGU GAMBAR"}</span>
             <span>JRAIoT VISION / CAM 01</span>
           </div>
         </section>
-
         <aside className="vision-analysis-panel">
           <div className="vision-analysis-header">
-            <div><p className="section-kicker">JRAI VISION</p><h3>Hasil segmentasi</h3></div>
+            <div><p className="section-kicker">JRAI VISION</p><h3>Hasil deteksi asap</h3></div>
             <span className="vision-pending-icon"><Eye size={20}/></span>
           </div>
           <div className="vision-metric-grid">
-            {visionMetrics.map(({ label, value, detail, icon: Icon }, index) => (
+            {metrics.map(({ label, value, detail, icon: Icon }, index) => (
               <div className="vision-metric" key={label} style={index === 2 ? { gridColumn: "1 / -1" } : undefined}>
                 <div className="vision-metric-heading"><span>{label}</span><Icon size={15} aria-hidden="true" /></div>
-                <strong className="vision-metric-empty">{value}</strong>
+                <strong className={value === "—" ? "vision-metric-empty" : undefined}>{value}</strong>
                 <small>{detail}</small>
               </div>
             ))}
           </div>
-          <div className="vision-data-state"><Info size={17} /><p>Menunggu hasil analisis. Persentase area mask dan confidence bukan ukuran kadar atau keamanan emisi.</p></div>
+          <div className="vision-data-state"><Info size={17} /><p>Mode uji pengiriman gambar. Analisis AI belum aktif. Foto ini bukan hasil pengukuran emisi.</p></div>
         </aside>
       </div>
     </section>
