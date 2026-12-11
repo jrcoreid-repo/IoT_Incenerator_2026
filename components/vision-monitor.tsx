@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Activity, CameraOff, Clock3, Eye, Info, Radio, VideoOff } from "lucide-react";
 
-type TestImage = { source: "test"; receivedAt: string; jpegBase64: string };
+type TestImage = { source: "test"; receivedAt: string; jpegBase64: string; analysis?: { areaPercent: number; confidencePercent: number | null; processedAt: string; classes: number[]; elapsedMs: number } };
 
 export default function VisionMonitor() {
   const [latest, setLatest] = useState<TestImage | null>(null);
@@ -37,13 +37,14 @@ export default function VisionMonitor() {
   }, []);
 
   const stale = failed || !!latest && now - Date.parse(latest.receivedAt) > 120000;
+  const analysis = latest?.analysis;
   const lastUpdate = latest ? new Intl.DateTimeFormat("id-ID", {
     timeZone: "Asia/Jakarta", dateStyle: "short", timeStyle: "medium"
-  }).format(new Date(latest.receivedAt)) + " WIB" : "—";
+  }).format(new Date(analysis?.processedAt ?? latest.receivedAt)) + " WIB" : "—";
   const metrics = [
-    { label: "Area asap", value: "—", detail: "Bagian gambar yang terdeteksi sebagai asap", icon: Activity },
-    { label: "Tingkat keyakinan AI", value: "—", detail: "Seberapa yakin sistem mengenali asap", icon: Eye },
-    { label: "Update terakhir", value: lastUpdate, detail: "Waktu gambar uji diterima", icon: Clock3 }
+    { label: "Area asap", value: analysis ? analysis.areaPercent.toLocaleString("id-ID", {maximumFractionDigits: 1}) + "%" : "—", detail: "Bagian gambar yang terdeteksi sebagai asap", icon: Activity },
+    { label: "Tingkat keyakinan AI", value: analysis?.confidencePercent != null ? analysis.confidencePercent.toLocaleString("id-ID", {maximumFractionDigits: 1}) + "%" : "—", detail: "Seberapa yakin sistem mengenali asap", icon: Eye },
+    { label: "Update terakhir", value: lastUpdate, detail: analysis ? "Waktu hasil analisis" : "Waktu gambar uji diterima", icon: Clock3 }
   ];
 
   return (
@@ -54,13 +55,13 @@ export default function VisionMonitor() {
           <h2>Pantauan Asap Cerobong</h2>
           <p>Pantauan gambar dan hasil deteksi asap.</p>
         </div>
-        <span className="vision-stage-badge"><span className="vision-stage-dot" /> MODE UJI GAMBAR</span>
+        <span className="vision-stage-badge"><span className="vision-stage-dot" /> MODE UJI AI</span>
       </header>
       <div className="vision-layout">
         <section className="vision-video-panel" aria-label="Gambar terbaru cerobong">
           <div className="vision-video-top">
             <div className="vision-camera-name"><span className="vision-camera-icon"><VideoOff size={16} /></span><span>CAM 01 <small>·</small> UJI GAMBAR</span></div>
-            <span className="vision-offline-label"><span /> {stale ? "DATA TIDAK TERBARU" : latest ? "GAMBAR UJI DITERIMA" : "MENUNGGU GAMBAR"}</span>
+            <span className="vision-offline-label"><span /> {stale ? "DATA TIDAK TERBARU" : latest ? analysis ? "HASIL AI UJI" : "MENUNGGU ANALISIS" : "MENUNGGU GAMBAR"}</span>
           </div>
           {latest ? (
             <img src={"data:image/jpeg;base64," + latest.jpegBase64} alt="Gambar uji terakhir dari laptop, bukan kamera langsung" style={{ width: "100%", maxHeight: 480, objectFit: "contain" }} />
@@ -90,7 +91,7 @@ export default function VisionMonitor() {
               </div>
             ))}
           </div>
-          <div className="vision-data-state"><Info size={17} /><p>Mode uji pengiriman gambar. Analisis AI belum aktif. Foto ini bukan hasil pengukuran emisi.</p></div>
+          <div className="vision-data-state"><Info size={17} /><p>{stale ? "Data tidak terbaru. " : ""}{analysis ? "Hasil AI uji; pemilihan kelas asap masih perlu validasi. Bukan pengukuran emisi." : "Menunggu hasil analisis AI. Foto ini bukan hasil pengukuran emisi."}</p></div>
         </aside>
       </div>
     </section>
