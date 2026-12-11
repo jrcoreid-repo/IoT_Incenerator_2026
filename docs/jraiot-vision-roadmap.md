@@ -1,5 +1,17 @@
 # JRAIoT Vision — roadmap pemantauan asap
 
+## Revisi ruang lingkup V0.1 — 11 Desember 2026
+
+Keputusan terbaru menggantikan rancangan kartu warna dan kepekatan visual di bawah. UI menampilkan satu snapshot terbaru (overlay segmentasi ketika tersedia) dan hanya tiga nilai:
+- Luas segmentasi asap (%): luas gabungan mask asap dibagi luas ROI pengamatan, dikali 100. Gunakan ROI seluruh gambar sementara jika belum ada konfigurasi ROI; bukan opasitas.
+- Tingkat deteksi AI (%): confidence tertinggi dari deteksi asap valid yang lolos threshold model, dikali 100; bukan akurasi model atau probabilitas keamanan.
+- Update terakhir: waktu hasil analisis berhasil diterima/dipublikasikan. Simpan capture dan processing timestamp secara terpisah dalam metadata.
+
+Jika inference berhasil tetapi tidak ada deteksi yang lolos threshold, luas mask = 0% dan confidence = null (tampilkan tanda —, bukan 0%). Jika model belum dijalankan atau gagal, kedua nilai null; jangan mengarang nilai atau memperbarui timestamp hasil. Tandai snapshot lama sebagai stale jika terjadi kegagalan. Jangan tampilkan warna asap, kategori kepekatan atau status aman/bahaya pada tahap ini.
+
+V0.1 baru mengubah UI design-only. Tahap berikut: simulator Python membaca JPG lokal, mengirim frame melalui HTTPS dengan kredensial khusus Vision, service terisolasi di VPS menerima gambar, kemudian memasang ONNX Runtime setelah model tersedia. Data simulasi harus diberi label dan dipisahkan dari data operasional. Tidak ada perubahan firmware, Redis telemetry, deployment produksi, ataupun API sensor pada revisi UI ini.
+
+
 Status per 20 November 2026: **UI Pantauan Asap sudah dirancang; pengambilan gambar CCTV, service inference, API vision, dan integrasi ke dashboard belum diimplementasikan atau diverifikasi di production.**
 
 Dokumen ini menyimpan keputusan desain untuk prototipe **low-cost / low-compute** yang dapat dioperasikan di lingkungan desa. Hindari menyebut mockup sebagai stream/video live atau hasil deteksi nyata.
